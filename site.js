@@ -1,4 +1,4 @@
-window.SITE = {key:"phc_vgcn2u6mxrHh7bMuXo5LTSiMFJAxPzLHdYaHXYJxT8yb", host:'https://eu.i.posthog.com', ui:'https://eu.posthog.com', owner:'ניסן', version:'2026-12-30b'};
+window.SITE = {key:"phc_vgcn2u6mxrHh7bMuXo5LTSiMFJAxPzLHdYaHXYJxT8yb", host:'https://eu.i.posthog.com', ui:'https://eu.posthog.com', owner:'ניסן', version:'2026-12-30.194729'};
 // גרסת החברים: הסכמה, קישור אישי, מדידה, ושאלה בנגיעה אחת. בלי הסכמה שום דבר לא נטען ולא נשלח
 const TR = (() => {
   const C = window.SITE || {}, ls = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { return null; } };
@@ -25,6 +25,10 @@ const TR = (() => {
     if (document.hidden) { if (seen) { const s = Math.round((Date.now() - seen) / 1000); active += s; seen = 0; ev('leave', {seconds:s, active_total:active, screens:n}, {transport:'sendBeacon'}); } }
     else { if (!seen) { seen = Date.now(); ev('back', {}); } }
   });
+  // הדפדפן יכול לפתוח גרסה ישנה מהזיכרון שלו. בודקים מול האתר, ומרעננים פעם אחת לכל גרסה, אף פעם לא באמצע שיעור
+  let nv = '', asked = 0, busy = false; const upd = () => { try { if (!nv || busy || sessionStorage.getItem('am-up') === nv) return; sessionStorage.setItem('am-up', nv); const v = nv; nv = ''; ev('updated', {from:C.version, to:v}); fetch(location.href.split('#')[0], {cache:'reload'}).catch(() => {}).then(() => location.reload()); } catch {} };
+  const fresh = async () => { if (Date.now() - asked < 3e5) return; asked = Date.now(); try { const v = (await (await fetch('version.json?t=' + asked, {cache:'no-store'})).json()).v; if (v && v !== C.version) { nv = v; upd(); } } catch {} };
+  addEventListener('load', fresh); document.addEventListener('visibilitychange', () => { if (!document.hidden) fresh(); });
   addEventListener('error', e => ev('js_error', {m:String(e.message).slice(0, 200), at:(e.filename || '').split('/').pop() + ':' + e.lineno}));
   addEventListener('unhandledrejection', e => ev('js_error', {m:String(e.reason?.message || e.reason).slice(0, 200), at:'promise'}));
 
@@ -63,6 +67,6 @@ const TR = (() => {
   addEventListener('popstate', () => { if (!held) return; held = false; if (back) { const f = back; back = null; f(); } else history.back(); });
   return {ev, card, settings, deep,
     // מסך חדש: מה נפתח, וכמה זמן היה הקודם
-    scr(k, p) { t0 = Date.now(); if (k === scr) return; const was = scr, s = scrAt ? Math.round((Date.now() - scrAt) / 1000) : 0; scr = k; scrAt = Date.now(); n++; if (up) posthog.register({screen:k}); ev('screen', {...p, screen:k, from:was, from_seconds:s}); },
+    scr(k, p) { t0 = Date.now(); busy = !!p && 'ph' in p; if (k === scr) return; const was = scr, s = scrAt ? Math.round((Date.now() - scrAt) / 1000) : 0; scr = k; scrAt = Date.now(); n++; if (up) posthog.register({screen:k}); ev('screen', {...p, screen:k, from:was, from_seconds:s}); if (nv) setTimeout(upd, 50); },
     ms: () => Date.now() - t0, mark: () => { t0 = Date.now(); }};
 })();
