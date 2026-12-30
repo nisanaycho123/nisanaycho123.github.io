@@ -1,0 +1,9 @@
+אמהרית בסיפורים, גרסת ניסיון לא מסחרית.
+
+Speech checking runs on the device with:
+- abdissa-png/amharic-asr-small (Conformer CTC), Apache License 2.0. Modified: quantized to 8 bit, position table shortened, and further trained on short clips from snapwre/amharic-speech (CC BY 4.0).
+- onnxruntime-web 1.22.0, MIT License, Microsoft Corporation.
+Story and word voices were generated with african-low-resource/omnivoice-amharic (listed as Apache License 2.0), a fine-tune of k2-fsa/OmniVoice (pre-trained model: CC BY-NC, non-commercial use only). The recordings here are used for a non-commercial trial.
+Amharic font: Noto Sans Ethiopic, SIL Open Font License 1.1.
+Usage measurement: posthog-js, Apache License 2.0 and MIT License.
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
