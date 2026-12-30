@@ -1,20 +1,28 @@
-window.SITE = {key:"phc_vgcn2u6mxrHh7bMuXo5LTSiMFJAxPzLHdYaHXYJxT8yb", host:'https://eu.i.posthog.com', ui:'https://eu.posthog.com', owner:'ניסן', version:'2026-12-30.194729'};
+window.SITE = {key:"phc_vgcn2u6mxrHh7bMuXo5LTSiMFJAxPzLHdYaHXYJxT8yb", host:'https://eu.i.posthog.com', ui:'https://eu.posthog.com', owner:'ניסן', version:'2026-12-30.205042'};
 // גרסת החברים: הסכמה, קישור אישי, מדידה, ושאלה בנגיעה אחת. בלי הסכמה שום דבר לא נטען ולא נשלח
 const TR = (() => {
-  const C = window.SITE || {}, ls = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { return null; } };
+  const C = {...window.SITE, version:document.querySelector('meta[name=ver]')?.content || window.SITE?.version}, ls = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { return null; } };
   const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), day = () => new Date().toDateString();
   // ?m=dani בקישור אומר מי נכנס. הקוד נשאר בכתובת, כדי שיישמר גם בקיצור במסך הבית
-  const code = (new URLSearchParams(location.search).get('m') || '').trim().slice(0, 40); if (code) ls('am-code', code);
+  // אותו שם נכתב תמיד אותו דבר, גם אם וואטסאפ הוסיף נקודה או שהאות הראשונה גדולה. הקישור הראשון במכשיר קובע
+  const code = (new URLSearchParams(location.search).get('m') || '').trim().toLowerCase().replace(/\s+/g, '-').replace(/[.,;:!?״"')\]]+$/, '').slice(0, 40); if (code && !ls('am-code')) ls('am-code', code);
   const who = () => ls('am-code') || ls('am-name') || '', ok = () => ls('am-consent') === '1';
+  // באייפון ספארי מוחק מה שאתר שמר, אחרי שבעה ימי שימוש בלי כניסה אליו. סמל במסך הבית פטור מזה.
+  // הסמל נשמר עם ההתקדמות בתוך הכתובת שלו, ובפתיחה הראשונה ממנו היא נטענת
+  const SK = 'amharic-stories-1', IPH = /iPhone|iPad|iPod/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1, alone = () => !!navigator.standalone || matchMedia('(display-mode:standalone)').matches;
+  const b64 = { to:t => btoa(Array.from(new TextEncoder().encode(t), c => String.fromCharCode(c)).join('')).replace(/[+/=]/g, c => ({'+':'-', '/':'_', '=':''})[c]), from:t => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/[-_]/g, c => c === '-' ? '+' : '/')), c => c.charCodeAt(0))) };
+  const pack = () => { const s = JSON.parse(ls(SK) || '{}'), {place, said, pr, pk, words = {}, ...o} = s; return b64.to(JSON.stringify({s:{...o, words:Object.fromEntries(Object.entries(words).map(([k, w]) => [k, [w.b, w.d, w.n, w.l]])), said:(said || []).slice(-30)}, k:[ls('am-consent'), ls('am-name'), ls('am-first'), ls('am-visits')]})); };
+  try { if (location.hash.startsWith('#p=')) { if (!ls(SK)) { const {s, k} = JSON.parse(b64.from(location.hash.slice(3))); s.words = Object.fromEntries(Object.entries(s.words || {}).map(([w, [b, d, n, l]]) => [w, {b, d, n, l, t:1}])); ls(SK, JSON.stringify(s)); ['am-consent', 'am-name', 'am-first', 'am-visits'].forEach((x, i) => { if (k?.[i] != null && ls(x) === null) ls(x, k[i]); }); ls('am-home', '1'); ls('am-moved', '1'); } history.replaceState(null, '', location.pathname + location.search); } } catch {}
   const Q = [], LOG = window.__tr = []; let up = false, seen = 0, active = 0, scr = '', scrAt = 0, n = 0, t0 = 0;
   const send = (e, p, o) => { p = {...p, screen:p?.screen || scr}; LOG.push([e, p]); if (LOG.length > 400) LOG.shift(); up ? posthog.capture(e, p, o) : Q.push([e, p]); };
   const ev = (e, p, o) => { if (ok()) try { send(e, p, o); } catch {} };
   const start = () => {
     if (up || !ok()) return; seen = document.hidden ? 0 : Date.now();
     const v = +ls('am-visits') + 1, last = +ls('am-last'), first = +ls('am-first') || Date.now(); ls('am-visits', v); ls('am-last', Date.now()); ls('am-first', first);
-    ev('open', {visit:v, days_since_last:last ? Math.round((Date.now() - last) / 864e5) : null, days_since_first:Math.round((Date.now() - first) / 864e5), installed:matchMedia('(display-mode:standalone)').matches || !!navigator.standalone, version:C.version});
+    ev('open', {visit:v, days_since_last:last ? Math.round((Date.now() - last) / 864e5) : null, days_since_first:Math.round((Date.now() - first) / 864e5), installed:alone(), moved:ls('am-moved') === '1', version:C.version});
     if (!C.key) return; const s = document.createElement('script'); s.src = 'ph.js'; s.onload = () => {
       posthog.init(C.key, {defaults:'2026-08-30', api_host:C.host, ui_host:C.ui, person_profiles:'always', persistence:'localStorage', autocapture:true, rageclick:true, capture_dead_clicks:true, enable_heatmaps:true, capture_pageview:true, capture_pageleave:true, capture_exceptions:true, capture_performance:true, disable_surveys:true,
+        before_send:e => { if (e && e.event !== '$snapshot') for (const k of ['properties', '$set', '$set_once']) { const j = e[k] && JSON.stringify(e[k]); if (j?.includes('#p=')) e[k] = JSON.parse(j.replace(/#p=[\w-]*/g, '')); } return e; }, // ההתקדמות שבכתובת הסמל לא נשלחת
         session_recording:{maskAllInputs:true, maskTextSelector:'.ph-mask', blockSelector:'.ph-no-capture'}});
       if (who()) posthog.identify('friend:' + who(), {name:who(), by:ls('am-code') ? 'link' : 'typed'});
       posthog.register({app_version:C.version}); up = true; Q.splice(0).forEach(([e, p]) => posthog.capture(e, p));
@@ -26,7 +34,7 @@ const TR = (() => {
     else { if (!seen) { seen = Date.now(); ev('back', {}); } }
   });
   // הדפדפן יכול לפתוח גרסה ישנה מהזיכרון שלו. בודקים מול האתר, ומרעננים פעם אחת לכל גרסה, אף פעם לא באמצע שיעור
-  let nv = '', asked = 0, busy = false; const upd = () => { try { if (!nv || busy || sessionStorage.getItem('am-up') === nv) return; sessionStorage.setItem('am-up', nv); const v = nv; nv = ''; ev('updated', {from:C.version, to:v}); fetch(location.href.split('#')[0], {cache:'reload'}).catch(() => {}).then(() => location.reload()); } catch {} };
+  let nv = '', asked = 0, busy = false; const upd = () => { try { const [v0, t0] = (sessionStorage.getItem('am-up') || '').split('|'); if (!nv || busy || v0 === nv && Date.now() - t0 < 6e5) return; sessionStorage.setItem('am-up', nv + '|' + Date.now()); const v = nv; nv = ''; ev('updated', {from:C.version, to:v}); fetch(location.href.split('#')[0], {cache:'reload'}).catch(() => {}).then(() => location.reload()); } catch {} };
   const fresh = async () => { if (Date.now() - asked < 3e5) return; asked = Date.now(); try { const v = (await (await fetch('version.json?t=' + asked, {cache:'no-store'})).json()).v; if (v && v !== C.version) { nv = v; upd(); } } catch {} };
   addEventListener('load', fresh); document.addEventListener('visibilitychange', () => { if (!document.hidden) fresh(); });
   addEventListener('error', e => ev('js_error', {m:String(e.message).slice(0, 200), at:(e.filename || '').split('/').pop() + ':' + e.lineno}));
@@ -51,6 +59,16 @@ const TR = (() => {
     else { const on = !ok(); if (!on) { ev('stopped', {}); if (up) posthog.opt_out_capturing(); } ls('am-consent', on ? '1' : '0'); if (on) { if (up) posthog.opt_in_capturing(); else start(); } b.setAttribute('aria-checked', on); }
   });
 
+  const keep = st => !IPH || alone() || !/Safari\//.test(navigator.userAgent) || ls('am-home') === '1' || Date.now() < +ls('am-later') || !Object.keys(st).length ? '' : '<button class="rowb" data-k="home1" data-home1="1"><span class="tile gray"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM12 8v6M9 11h6"/></svg></span><span class="nm"><b>לשמור על ההתקדמות</b>שבוע בלי כניסה, והאייפון עלול למחוק אותה</span><span class="pill">איך?</span></button>';
+  document.addEventListener('click', e => {
+    if (!e.target.closest('[data-home1]')) return; const was = location.href, app = document.getElementById('app'), w = document.createElement('div'); w.id = 'wel'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-labelledby', 'welh');
+    ev('home_open', {}); if (up) posthog.stopSessionRecording(); // הכתובת עם ההתקדמות לא נכנסת להקלטת המסך
+    try { history.replaceState(history.state, '', location.pathname + '?m=' + encodeURIComponent(ls('am-code') || '') + '#p=' + pack()); } catch {}
+    w.innerHTML = `<div class="wb"><img src="img/icon-180.png" alt="" style="border-radius:22px;width:96px;height:96px;margin:32px auto 16px"><h1 id="welh" tabindex="-1">סמל במסך הבית</h1><p>ההתקדמות עוברת לסמל ונשארת שם. מעכשיו נכנסים ממנו.</p><ol class="num" style="margin-top:24px"><li>לחץ על כפתור השיתוף של ספארי: ריבוע עם חץ למעלה.</li><li>גלול ובחר ״הוספה למסך הבית״.</li><li>לחץ ״הוספה״, ופתח את הסמל.</li></ol></div><div class="wf"><button class="go" data-hm="1">הוספתי</button><button class="lnk" data-hm="0">לא עכשיו</button></div>`;
+    app.inert = true; document.body.append(w); w.querySelector('h1').focus({preventScroll:true});
+    w.addEventListener('click', x => { const b = x.target.closest('[data-hm]'); if (!b) return; if (b.dataset.hm === '1') ls('am-home', '1'); else ls('am-later', Date.now() + 3 * 864e5); try { history.replaceState(history.state, '', was); } catch {} if (up) posthog.startSessionRecording(); ev('home_' + (b.dataset.hm === '1' ? 'done' : 'later'), {}); app.inert = false; w.remove(); document.querySelector('[data-home1]')?.remove(); });
+  });
+
   // מסך ההסכמה, פעם אחת
   const ask = () => {
     const w = document.createElement('div'); w.id = 'wel'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-labelledby', 'welh');
@@ -65,7 +83,7 @@ const TR = (() => {
   // כפתור החזרה של אנדרואיד, והחלקה חזרה באייפון: יוצאים מהשיעור הביתה, ולא מהאתר
   let back = null, held = false; const deep = (on, f) => { back = on ? f : null; if (on && !held) { held = true; try { history.pushState({in:1}, ''); } catch {} } };
   addEventListener('popstate', () => { if (!held) return; held = false; if (back) { const f = back; back = null; f(); } else history.back(); });
-  return {ev, card, settings, deep,
+  return {ev, card, settings, deep, keep,
     // מסך חדש: מה נפתח, וכמה זמן היה הקודם
     scr(k, p) { t0 = Date.now(); busy = !!p && 'ph' in p; if (k === scr) return; const was = scr, s = scrAt ? Math.round((Date.now() - scrAt) / 1000) : 0; scr = k; scrAt = Date.now(); n++; if (up) posthog.register({screen:k}); ev('screen', {...p, screen:k, from:was, from_seconds:s}); if (nv) setTimeout(upd, 50); },
     ms: () => Date.now() - t0, mark: () => { t0 = Date.now(); }};

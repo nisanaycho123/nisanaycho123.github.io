@@ -25,14 +25,16 @@ const Brain = {
   w: null, n: 0, wait: {}, pct: {}, on: null, main: null,
   start() {
     if (this.w || this.main) return;
-    try { this.w = new Worker('engine.js?v=79d4b6cb'); } catch { return this.local(); }
-    this.w.onmessage = ({data:d}) => { if (d.w) { this.pct[d.w] = d.p; this.on?.(d.w, d.p); return; } const p = this.wait[d.id]; delete this.wait[d.id]; d.e ? p?.no(Error(d.e)) : p?.ok(d.r); };
+    try { this.w = new Worker('engine.js?v=8a3299d7'); } catch { return this.local(); }
+    this.w.onmessage = ({data:d}) => { this.pet(); if (d.w) { this.pct[d.w] = d.p; this.on?.(d.w, d.p); return; } const p = this.wait[d.id]; delete this.wait[d.id]; this.pet(); d.e ? p?.no(Error(d.e)) : p?.ok(d.r); };
     this.w.onerror = () => { if (this.main) return; this.w = null; const old = Object.values(this.wait); this.wait = {}; this.local(); old.forEach(p => this.ask(p.f, p.a).then(p.ok, p.no)); };
   },
-  local() { const add = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(Error('net')); document.head.append(s); }); this.main = (async () => { for (const f of ['ort.wasm.min.js', 'engine.js?v=79d4b6cb']) await add(f); return ENGINE; })(); },
+  // מנוע שהשתתק, למשל כי נגמר הזיכרון בטלפון: סוגרים אותו ומחזירים תשובה, והניסיון הבא מתחיל מחדש
+  dog:0, pet() { clearTimeout(this.dog); if (!Object.keys(this.wait).length) return; this.dog = setTimeout(() => { const old = Object.values(this.wait); this.wait = {}; this.pct = {}; this.w?.terminate(); this.w = null; old.forEach(p => p.no(Error('timeout'))); }, 60000); },
+  local() { const add = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(Error('net')); document.head.append(s); }); this.main = (async () => { for (const f of ['ort.wasm.min.js', 'engine.js?v=8a3299d7']) await add(f); return ENGINE; })(); this.main.catch(() => { this.main = null; }); return this.main; },
   ask(f, a) {
     this.start(); if (this.main) return this.main.then(E => E(f, a, (w, p) => { this.pct[w] = p; this.on?.(w, p); }));
-    const id = ++this.n; return new Promise((ok, no) => { this.wait[id] = {ok, no, f, a}; this.w.postMessage({id, f, a}); });
+    const id = ++this.n; return new Promise((ok, no) => { this.wait[id] = {ok, no, f, a}; this.w.postMessage({id, f, a}); this.pet(); });
   },
   load(w) { return this.ask('load', {w}); }, ready(w) { return this.pct[w] === 100; }
 };
@@ -52,9 +54,10 @@ const Mic = {
   // הקלטה אחת שנעצרת לבד אחרי שמסיימים לדבר. level מקבל את עוצמת הקול לציור
   record(level, max = 8) {
     return new Promise((ok, no) => {
-      const buf = []; let t = 0, floor = 1, voice = 0, quiet = 0, shut = null, done = false;
-      const end = () => { if (done) return; done = true; this.stopNow = null; shut?.(); ok(resample(glue(buf), this.ac.sampleRate)); }; this.stopNow = end;
-      let warm = 0; this.open((d, r, dt) => { if (warm < 2) { warm += dt; if (r < 1e-7 && warm < 1.5) return; warm = 9; } buf.push(d); t += dt; if (t > .15) floor = Math.min(floor, Math.max(r, 2e-4)); level(Math.min(1, r * 12)); if (r > Math.max(floor * 4, .006)) { voice += dt; quiet = 0; } else quiet += dt; if (t > max || voice > .18 && quiet > 1.1 || !voice && t > 6) end(); }).then(f => { shut = f; if (done) f(); }, e => { this.stopNow = null; no(e); });
+      const buf = []; let t = 0, floor = 1, voice = 0, quiet = 0, shut = null, done = false, got = 0, dog = 0;
+      const end = () => { if (done) return; done = true; clearInterval(dog); this.on = false; this.stopNow = null; shut?.(); ok(resample(glue(buf), this.ac.sampleRate)); }; this.stopNow = end;
+      let warm = 0; const open = this.open((d, r, dt) => { got = Date.now(); this.on = true; if (warm < 2) { warm += dt; if (r < 1e-7 && warm < 1.5) return; warm = 9; } buf.push(d); t += dt; if (t > .15) floor = Math.min(floor, Math.max(r, 2e-4)); level(Math.min(1, r * 12)); if (r > Math.max(floor * 4, .006)) { voice += dt; quiet = 0; } else quiet += dt; if (t > max || voice > .18 && quiet > 1.1 || !voice && t > 6) end(); });
+      open.then(f => { shut = f; if (done) return f(); got = Date.now(); dog = setInterval(() => { if (Date.now() - got < 3500) return; clearInterval(dog); if (buf.length) return end(); done = true; this.on = false; this.stopNow = null; f(); try { this.ac.close(); } catch {} this.ac = null; no(Object.assign(Error('no sound'), {name:'NoSound'})); }, 500); }, e => { if (done) return; done = true; this.stopNow = null; no(e); });
     });
   },
   // האזנה רצופה: כל הפסקה קצרה בדיבור סוגרת קטע ושולחת אותו, והמיקרופון ממשיך. נעצר אחרי rest שניות של שקט
@@ -72,6 +75,8 @@ const Mic = {
     });
   },
   stop() { try { this.stopNow?.(); } catch {} },
+  // יצאו מהדף באמצע הקלטה: סוגרים את המיקרופון. חלון האישור של המיקרופון לא נחשב יציאה
+  on: false, away() { if (this.on) this.stop(); },
   // סרטון או הקלטה שנבחרו מהטלפון
   async file(f, max = 15) {
     const ac = this.ctx(), b = await f.arrayBuffer(); let a; const dec = x => new Promise((y, n) => { const p = ac.decodeAudioData(x, y, n); p?.then?.(y, n); });

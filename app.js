@@ -79,8 +79,11 @@ const trk = new Audio(); trk.preload = 'auto';
 const player = new Audio(); let last = '', lastAt = 0, waiting = '';
 let segT = 0; const tu = {}, trackUrl = id => tu[id] ||= URL.createObjectURL(new Blob([Uint8Array.from(atob(TRK(id).mp3), c => c.charCodeAt(0))], {type:'audio/mpeg'}));
 const urls = {}, url = t => urls[t] ||= URL.createObjectURL(new Blob([Uint8Array.from(atob(clip(t)), c => c.charCodeAt(0))], {type:'audio/mpeg'}));
-for (const q of ['#voice', '#voice-ser']) $(q)?.addEventListener('load', () => { const w = waiting; waiting = ''; if (w) say(w); if (PL.want) playT(); });
+for (const q of ['#voice', '#voice-ser']) $(q)?.addEventListener('load', () => { document.body.classList.remove('ldaudio'); const w = waiting; waiting = ''; if (w) say(w); if (PL.want) playT(); });
 $('#voice').addEventListener('error', () => document.body.classList.add('noaudio'));
+const VF = [...document.querySelectorAll('script[src*="voice"]')].map(s => ({s, bad:false, at:0})); VF.forEach(f => f.s.addEventListener('error', () => { f.bad = true; }));
+const revoice = () => VF.forEach(f => { if (!f.bad || Date.now() - f.at < 4000) return; f.at = Date.now(); const n = document.createElement('script'); n.src = f.s.src; n.onload = () => { f.bad = false; document.body.classList.remove('noaudio', 'ldaudio'); const w = waiting; waiting = ''; if (w) say(w); if (PL.want) playT(); }; n.onerror = () => { n.remove(); document.body.classList.add('noaudio'); }; document.head.append(n); });
+addEventListener('online', revoice);
 const clip = t => window.VOICE?.[t] || window.PVOICE?.[t] || window.CVOICE?.[t] || window.SVOICE?.[t], TRK = id => window.TRACK?.[id] || window.STRACK?.[id];
 const bank = {}; let turn = 0; // משפטים שהמכשיר כבר הקריא
 const playUrl = (u, rate = 1) => new Promise((ok, no) => { player.src = u; player.currentTime = 0; player.playbackRate = player.defaultPlaybackRate = rate; player.onended = ok; player.onpause = () => player.ended || ok('stop'); player.play().then(() => document.body.classList.remove('noaudio'), no); });
@@ -92,12 +95,12 @@ const free = async (t, rate = 1, on = () => {}) => {
   if (my === turn) document.body.dataset.played = t; return true;
 };
 const say = (t, on) => { // נגיעה שנייה באותו רמקול משמיעה לאט יותר. מחזיר הבטחה שמסתיימת בסוף ההשמעה
-  trk.pause(); turn++; player.onended = player.onpause = null;
-  if (!window.VOICE) { waiting = t; return Promise.resolve(); }
+  trk.pause(); turn++; player.onended = player.onpause = null; revoice();
+  if (!window.VOICE) { waiting = t; document.body.classList.add('ldaudio'); return Promise.resolve(); }
   const slow = last === t && Date.now() - lastAt < 6000; last = slow ? '' : t; lastAt = Date.now(); clearInterval(segT);
   if (S.fam && FV.u[t]) return new Promise(ok => { player.src = FV.u[t]; player.currentTime = 0; player.playbackRate = player.defaultPlaybackRate = slow ? .7 : 1; player.onended = () => ok(true); player.play().then(() => { document.body.dataset.played = 'fam:' + t; }, () => ok()); });
   if (!clip(t) && !SENT[t]) { TR.ev('no_clip', {t}); return Promise.resolve(); } if (0) return free(t, slow ? .75 : 1, on).catch(e => { console.warn('vox', e); on?.('הקול לא נטען. אפשר לקרוא מהתעתיק.'); });
-  const g = !clip(t) && SENT[t], c = g && TRK(g[0])?.cues[g[1]]; if (g && !c) { waiting = t; return Promise.resolve(); }
+  const g = !clip(t) && SENT[t], c = g && TRK(g[0])?.cues[g[1]]; if (g && !c) { waiting = t; document.body.classList.add('ldaudio'); return Promise.resolve(); }
   const src = g ? trackUrl(g[0]) : url(t); if (player.src !== src) player.src = src; player.currentTime = c ? c[0] : 0;
   player.playbackRate = player.defaultPlaybackRate = slow ? .65 : 1;
   return new Promise(ok => {
@@ -155,7 +158,9 @@ const stnOf = g => g.v === 'story' || g.v === 'brk' ? 0 : g.ph === 'play' ? 1 : 
 const slot = g => g?.ph === 'exam' ? 'exam' : g?.id && (!g.ph || g.ph === 'play' || g.ph === 'test') ? g.id : '';
 const keepPlace = () => { const id = slot(G); if (!id || ['cover', 'end', 'bye'].includes(G.v)) return; const {a, rx, ...g} = G; S.place[id] = {g:JSON.stringify({...g, fb:null, pre:0}), t:Date.now()}; Object.keys(S.place).sort((x, y) => S.place[y].t - S.place[x].t).slice(8).forEach(k => delete S.place[k]); save(); };
 const dropPlace = id => { if (S.place[id]) S.place[id] = {g:'', t:Date.now()}; };
-const placeOf = id => { try { const g = JSON.parse(S.place[id]?.g || 'null'); return g && (id === 'exam' || les(id)) && (!g.qs || g.qs.length) ? g : null; } catch { return null; } };
+// שאלה ששמורה מביקור קודם תקפה רק אם המילים והמשפטים שלה עוד קיימים
+const okQ = q => (q.t === 'match' ? q.k : [q.k, ...(['mean', 'rev', 'hear', 'gap'].includes(q.t) ? q.o : [])]).every(k => !k || W[k]) && (q.l == null || !!les(q.l)?.[q.t === 'story' ? 'q' : 's'][q.i]) && (q.t !== 'hearS' || q.o.every(r => { const [a, b] = r.split(':'); return les(a)?.s[b]; }));
+const placeOf = id => { try { const g = JSON.parse(S.place[id]?.g || 'null'); return g && (id === 'exam' || les(id)) && ['story', 'brk', 'last', 'q', 'fix'].includes(g.v) && (!['q', 'fix'].includes(g.v) || g.qs) && (g.v !== 'brk' || les(id).s[g.i]) && (!g.qs || g.qs[g.n] && g.qs.every(okQ)) ? g : null; } catch { return null; } };
 const whereT = g => g.v === 'story' ? `משלב ${g.stg + 1}` : g.v === 'brk' ? `ממשפט ${g.i + 1}` : g.v === 'last' ? 'מתחילת המבחן' : g.rd || g.v === 'fix' ? 'מסיבוב התיקונים' : g.ph === 'play' ? `ממשחק ${g.n + 1}` : `משאלה ${g.n + 1}`;
 const lastPlace = () => Object.keys(S.place).filter(placeOf).sort((a, b) => S.place[b].t - S.place[a].t)[0];
 const cover = id => { halt(); G = {id, v:'cover', fin:-1}; render(1); };
@@ -238,6 +243,7 @@ const vPath = () => {
   return `<div class="tab hm" data-k="tab-path"><header class="top"><div class="col"><div class="hd"><h1>אמהרית בסיפורים</h1><button class="sp gear" data-tab="set" aria-label="הגדרות">${ic('gear')}</button></div><button class="hi" data-say="${hi[0]}"><span class="sp">${ic('sp')}</span><span class="nm"><b>${hi[1]} <span class="am" lang="am">${hi[0]}</span></b>${hi[2]}</span></button></div>${scene('t', got, H.fresh, momOf(), S.back.length)}</header><div class="col">
   ${vToday()}
   <section><div class="hd"><h2 class="eye">${lazy() && (pg || next) ? 'סבתא מחכה לך' : pg ? 'מאיפה שעצרת' : examNow || next ? 'השיעור הבא' : 'לתרגול'}</h2></div><button class="feat ${canMin() ? 'hz' : ''}" data-k="feat-${f[0]}" style="${col(f[0])}" ${f[1]}><img src="${ICO[f[0]]}" alt=""><span class="row"><span class="nm"><b>${f[2]}</b>${f[3]}${f[5]}</span><span class="pill w">${f[4]}</span></span></button></section>
+  ${TR.keep(S.st)}
   ${vSer()}
   ${lt.length ? `<button class="rowb" data-late="${lt[0].id}">${tile(lt[0].id)}<span class="nm"><b>מבחן זיכרון ${LN[lt[0].k]}</b>${les(lt[0].id).title}</span><span class="pill">להתחיל</span></button>` : ''}
   <div class="tools">${tool('data-conv="1"', `<img class="face" src="${SPU.gran}" alt="">`, 'gface', 'שיחה עם סבתא', 'היא שואלת, אתה עונה')}${tool('data-prep="1"', ic('talk'), 'tlk', 'הכנה למפגש', '6 ביטויים, 5 דקות')}${tool('data-prac="1"', ic('mouth'), 'mict', 'אימון הגייה', 'הקלטה, ומה לתקן')}${tool('data-tab="listen"', ic('listen'), 'gray', 'האזנה', 'כל הסיפורים ברצף')}</div>
@@ -413,7 +419,7 @@ const capture = async (a, file) => {
   else {
     a.st = 'open'; const w0 = Date.now(); wave.reset(); render(); if (!ses('mic-ok')) ses(BACK, JSON.stringify({V, G:{...G, a:null}, t:Date.now()}));
     try { x = await Mic.record(v => { if (a.st === 'open' && on()) { a.st = 'live'; a.wait = Date.now() - w0; render(); } wave.push(v); $('.mic.live')?.style.setProperty('--lv', v.toFixed(2)); }); ses('mic-ok', '1'); ses(BACK, null); }
-    catch (e) { const n = +ses('mic-no') + 1; ses('mic-no', n); if (e?.name === 'NotFoundError' || n > 2) Mic.off = true; return idle(Mic.off ? 'אין כאן גישה למיקרופון. אפשר לצלם סרטון קצר במקום.' : 'צריך לאשר גישה למיקרופון. אשר, ולחץ שוב.'); }
+    catch (e) { const n = +ses('mic-no') + 1; ses('mic-no', n); if (e?.name === 'NotFoundError' || n > 2) Mic.off = true; if (['NoSound', 'NotReadableError', 'AbortError'].includes(e?.name)) { ses('mic-no', null); Mic.off = false; return idle('המיקרופון לא הגיב. אם יש שיחה או אפליקציה אחרת שמקליטה, סגור אותה ונסה שוב.'); } return idle(Mic.off ? 'אין כאן גישה למיקרופון. אפשר לצלם סרטון קצר במקום.' : 'צריך לאשר גישה למיקרופון. אשר, ולחץ שוב.'); }
   }
   if (!on()) return; a.cut = !file && cutStart(x); const c = trim(x); if (!c) return idle('לא שמעתי כלום. נסה שוב, קצת יותר חזק וקרוב לטלפון.');
   if (a.url) URL.revokeObjectURL(a.url); a.url = wavUrl(c); a.st = 'busy'; a.msg = Brain.ready('ear') ? 'בודק...' : 'מכין את בודק ההגייה...'; render(); return c;
@@ -575,9 +581,9 @@ const tick = () => {
   if (S.hv && !G && i >= 0 && x > t.cues[i][1] && PL.spoke !== i && !trk.paused) { PL.spoke = i; const v = heVoice(); if (v) { trk.pause(); const u = new SpeechSynthesisUtterance(les(PL.id).s[i].h); u.voice = v; u.lang = 'he-IL'; hv = u; const go = () => { if (hv === u) { hv = null; clearTimeout(tm2); trk.play().catch(() => {}); icon(); } }, tm2 = setTimeout(go, 9000); u.onend = u.onerror = go; speechSynthesis.speak(u); icon(); } }
 };
 const icon = () => { const b = app.querySelector('.pp'); if (b) { const on = !trk.paused || hv; b.innerHTML = ic(on ? 'pause' : 'play'); b.setAttribute('aria-label', on ? 'השהיה' : 'ניגון'); } };
-const halt = () => { hv = null; try { speechSynthesis.cancel(); } catch {} trk.pause(); PL.want = false; icon(); };
+const halt = () => { hv = null; document.body.classList.remove('ldaudio'); try { speechSynthesis.cancel(); } catch {} trk.pause(); PL.want = false; icon(); };
 const playT = () => {
-  const t = T(); PL.want = true; if (!t) return;
+  const t = T(); PL.want = true; if (!t) return void document.body.classList.add('ldaudio');
   if (PL.src !== PL.id) { PL.src = PL.id; const r = trk.playbackRate; trk.src = trackUrl(PL.id); trk.defaultPlaybackRate = trk.playbackRate = r; }
   trk.play().catch(e => { if (e?.name !== 'AbortError') icon(); });
   try { const l = les(PL.id); navigator.mediaSession.metadata = new MediaMetadata({title:l.title, artist:'אמהרית בסיפורים'}); navigator.mediaSession.setActionHandler('nexttrack', () => next(1)); navigator.mediaSession.setActionHandler('previoustrack', () => next(-1)); } catch {}
@@ -625,14 +631,16 @@ const armPre = heard => {
 };
 // גלילה מיידית בלבד, ולעולם לא מעבר לסוף: באייפון גלילה מונפשת לא נעצרת שם, והמסך נשאר לבן
 const bring = el => { const b = el.closest('.body'), r = el.getBoundingClientRect(), H = b ? b.clientHeight : innerHeight, y0 = b ? b.getBoundingClientRect().top : 0, max = b ? b.scrollHeight - H : document.documentElement.scrollHeight - H, y = Math.max(0, Math.min(max, (b ? b.scrollTop : scrollY) + r.top - y0 - (H - r.height) / 2)); b ? b.scrollTop = y : scrollTo(0, y); };
+// מסך שלא הצליח להיבנות, למשל מקום שנשמר לפני שהתוכן השתנה: מוחקים את המקום וחוזרים הביתה
+let topAt = 0, footAt = 0, rescued = 0; const rescue = e => { console.error('render', e); TR.ev('js_error', {m:String(e?.message), at:'render', view:G?.v || V, lesson:G?.id}); if (Date.now() - rescued < 1000) { app.innerHTML = '<div class="tab"><div class="col"><h1>משהו השתבש</h1><p class="mut">ההתקדמות שלך שמורה.</p><button class="go" onclick="location.reload()">לרענן</button></div></div>'; return; } rescued = Date.now(); const id = slot(G); if (id) { dropPlace(id); save(); } G = null; V = 'path'; render(1); };
 const render = top => {
   if (top) TR.mark(); TR.scr(G ? `${G.id || G.ph}/${G.v}${G.v === 'story' ? G.stg + 1 : ''}${G.v === 'q' ? ':' + G.ph : ''}` : V, G ? {lesson:G.id, ph:G.ph, n:G.n, i:G.i} : {});
   TR.deep(!!G || V !== 'path', () => { const g = G; if (g && !['end', 'bye', 'cover'].includes(g.v)) TR.ev('quit', {lesson:g.id, ph:g.ph, v:g.v, stage:g.stg, n:g.n, of:g.qs?.length, i:g.i, via:'back'}); go(g?.from || 'path'); });
   if (top) scrollTo(0, 0); // לפני שהתוכן מתקצר, כדי שהדף לא יישאר גלול למקום שכבר לא קיים
   document.body.classList.toggle('nofidel', !S.fidel); const run = app.querySelector('.think.run');
-  const html = G ? {story:vStory, brk:vBreak, last:vLast, cover:vCover, fix:vFix, end:vEnd, conv:vConv, prep:vPrep, bye:vBye}[G.v]?.() ?? vQ() : {path:vPath, listen:vListen, talk:vTalk, rep:vRep, words:vWords, set:vSet, fam:vFam, mom:vMom}[V](); try { morph(app, html); } catch (e) { console.warn('morph', e); TR.ev('js_error', {m:String(e?.message), at:'morph'}); app.innerHTML = html; } if (run?.isConnected) run.classList.add('run');
+  let html; try { html = G ? {story:vStory, brk:vBreak, last:vLast, cover:vCover, fix:vFix, end:vEnd, conv:vConv, prep:vPrep, bye:vBye}[G.v]?.() ?? vQ() : {path:vPath, listen:vListen, talk:vTalk, rep:vRep, words:vWords, set:vSet, fam:vFam, mom:vMom}[V](); } catch (e) { return rescue(e); } try { morph(app, html); } catch (e) { console.warn('morph', e); TR.ev('js_error', {m:String(e?.message), at:'morph'}); app.innerHTML = html; } if (run?.isConnected) run.classList.add('run');
   if (app.querySelector('.pl')) { frame(); tick(); icon(); } const bf = app.querySelector('.brf'); if (bf) filmTo(bf, G.id, G.i);
-  let heard; if (top) {
+  let heard; if (top) { topAt = Date.now();
     const bd = app.querySelector('.les .body'); if (bd) bd.scrollTop = 0; scrollTo(0, 0); hideTag(); const h = app.querySelector('h1,h2'); if (h) { h.tabIndex = -1; h.focus({preventScroll:true}); } if (G) keepPlace(); else { const hsh = H.fresh; if (hsh && V === 'path') setTimeout(() => { H.fresh = ''; }, 1200); }
     if (G?.v === 'q' && /^hear/.test(cur().t)) { const q = cur(); last = ''; heard = say(q.t === 'hear' ? q.k : q.t === 'hearP' ? q.c.a : les(q.l).s[q.i].a); }
     if (G?.v === 'end') celebrate();
@@ -695,14 +703,14 @@ const finish = () => {
 const practice = () => { const met = Object.keys(S.words).filter(k => W[k]), ks = met.length ? met : wordsOf(LESSONS[0]), sc = k => S.pr[k]?.[0] ?? 55, w = shuf(ks).sort((a, b) => sc(a) - sc(b)).slice(0, 6), L = LESSONS.filter(l => S.stars[l.id]), l = shuf(L.length ? L : [LESSONS[0]])[0]; G = null; qset('prac', [...w.map(qDrill), ...short(l).slice(0, 2).map(i => qRead(l, i))]); };
 const review = any => { let k = due(); if (any && !k.length) k = Object.keys(S.words).filter(x => W[x]).sort((a, b) => S.words[a].n - S.words[b].n).slice(0, 20); const pool = Object.keys(W); qset('rep', shuf(k).slice(0, 12).map((x, i) => i % 2 && canSay(x) ? qSay(x) : i % 4 ? qMean(x, pool) : qHear(x, pool))); };
 // התמונה שעל הכרטיס גדלה והופכת לשער השיעור
-const openCard = (b, id) => { const im = b.querySelector('img'); if (!document.startViewTransition || CALM() || !im) return cover(id); im.style.viewTransitionName = 'cover'; document.documentElement.classList.add('vt'); try { const t = document.startViewTransition(() => { im.style.viewTransitionName = ''; cover(id); }); t.finished.catch(() => {}).finally(() => document.documentElement.classList.remove('vt')); t.ready.catch(() => {}); setTimeout(() => { if (G?.id !== id) t.skipTransition?.(); }, 400); } catch { document.documentElement.classList.remove('vt'); cover(id); } };
+const openCard = (b, id) => { const im = b.querySelector('img'); if (!document.startViewTransition || CALM() || !im || document.documentElement.classList.contains('vt')) { document.querySelectorAll('.cd img,.feat img,.rowb img').forEach(x => { x.style.viewTransitionName = ''; }); return cover(id); } im.style.viewTransitionName = 'cover'; document.documentElement.classList.add('vt'); try { const t = document.startViewTransition(() => { im.style.viewTransitionName = ''; cover(id); }); t.finished.catch(() => {}).finally(() => document.documentElement.classList.remove('vt')); t.ready.catch(() => {}); setTimeout(() => { if (G?.id !== id) t.skipTransition?.(); }, 400); } catch { document.documentElement.classList.remove('vt'); cover(id); } };
 const toPre = () => { if (G?.v !== 'q' || G.pre || G.fb !== null || !needPre(cur())) return false; G.pre = 1; render(); app.querySelector('[data-pick]')?.focus({preventScroll:true}); return true; };
 
 let dragged = 0;
 app.addEventListener('click', e => {
   if (party.length) skipParty(); if (Date.now() - dragged < 80) return;
   const thing = e.target.closest('[data-w]'); if (thing) return touchThing(thing); hideTag();
-  const b = e.target.closest('button'); if (!b) { if (!e.target.closest('details,a,label,input,textarea')) toPre(); return; } const d = b.dataset;
+  const b = e.target.closest('button'); if (e.isTrusted && e.detail && b?.closest('.foot')) { const t = Date.now(), twice = t - footAt < 300 && topAt >= footAt; footAt = t; if (twice) return; } if (!b) { if (!e.target.closest('details,a,label,input,textarea')) toPre(); return; } const d = b.dataset;
   if (d.auto) { TK.auto = !TK.auto; keepTalk(); return b.setAttribute('aria-checked', TK.auto); }
   if (talkClick(d, b)) return;
   if (d.gl) { const k = +d.gl; if (!(G.sh ||= []).includes(k)) G.sh.push(k); render(); if (d.say) say(d.say); }
@@ -740,7 +748,7 @@ app.addEventListener('click', e => {
   else if (d.ch) { G.a.tip = G.a.tip === +d.ch ? null : +d.ch; render(); }
   else if (d.link) { const L = LINK + (d.link === 'talk' ? '#talk' : ''), ok = () => { b.textContent = 'הקישור הועתק'; setTimeout(() => { if (b.isConnected) b.textContent = 'העתקת הקישור'; }, 2000); }, no = () => { b.textContent = 'סמן והעתק את הקישור שמתחת'; }; navigator.clipboard?.writeText ? navigator.clipboard.writeText(L).then(ok, no) : no(); }
   else if (d.rate) { if (d.sure) TR.ev('said_right', {t:target(cur()), level:G.a?.j?.v, fit:G.a?.j?.per, heard:G.a?.j?.heard}); rate(d.rate === '1'); }
-  else if (d.again) { G.a = null; render(); }
+  else if (d.again) { if (G.a?.url) URL.revokeObjectURL(G.a.url); G.a = {st:'idle', n:G.a?.n || 0}; render(); }
   else if (d.skip) { Mic.stop(); G.qs.splice(G.n--, 1); if (!G.rd) G.tot--; cont(); }
   else if (d.mine) { player.src = G.a.url; player.playbackRate = 1; player.play().catch(() => {}); }
   else if (d.pp) { if (!trk.paused || hv) halt(); else playT(); }
@@ -795,7 +803,11 @@ const boot = d => { if (d?.V) { V = d.V; G = d.G; } if (G && (G.v === 'mid' || G
 const HASH = ['talk', 'listen', 'rep', 'words'], fromHash = () => { const h = location.hash.slice(1); return HASH.includes(h) ? h : ''; };
 const intro = $('#intro'); V = fromHash() || !intro && (() => { try { const v = localStorage.getItem(TABKEY); return ['path', ...HASH].includes(v) ? v : ''; } catch {} })() || 'path';
 addEventListener('hashchange', () => { const h = fromHash(); if (h && (V !== h || G)) go(h); });
-addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { flush(); Mic.away(); } });
+// שתי לשוניות פתוחות: ההתקדמות מתמזגת, ולא דורסת
+addEventListener('storage', e => { if (e.key !== KEY || !e.newValue) return; try { S = merge(S, norm(JSON.parse(e.newValue))); if (!G && V !== 'talk') render(); } catch {} });
+// בקשה מהדפדפן לא למחוק את ההתקדמות כשחסר מקום
+addEventListener('click', () => { try { navigator.storage?.persist?.().catch(() => {}); } catch {} }, {once:true});
 render();
 const bye = () => { // הנוף והכותרת של הפתיחה נעים למקום שלהם בראש העמוד, והמסך נאסף כלפי מעלה
   if (!intro?.isConnected || intro.classList.contains('out')) return; intro.classList.add('out');

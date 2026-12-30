@@ -9,7 +9,7 @@ const ENGINE = (() => {
     let c = null; try { c = await caches.open('amharic-models'); const r = await c.match(MODELV + name); if (r) { const b = await r.arrayBuffer(); add(b.byteLength); return b; } } catch {}
     const r = await fetch(name); if (!r.ok) throw Error('net'); const rd = r.body?.getReader(); if (!rd) { const b = await r.arrayBuffer(); add(b.byteLength); return b; }
     const p = []; for (;;) { const {done, value} = await rd.read(); if (done) break; p.push(value); add(value.length); }
-    const b = new Blob(p); try { await c?.put(MODELV + name, new Response(b)); } catch {} return b.arrayBuffer();
+    const b = new Blob(p); try { for (const k of await c?.keys() || []) if (!new URL(k.url).pathname.startsWith(MODELV)) await c.delete(k); await c?.put(MODELV + name, new Response(b)); } catch {} return b.arrayBuffer();
   };
   // המודל, או עותק הגיבוי שלו אם השרת לא מגיש קובצי onnx
   const model = async (n, add) => { try { return new Uint8Array(await get(n + '.onnx', add)); } catch (e) { if (e?.message !== 'net') throw e; } const a = unb64(await get(n + '-1.json', add)), b = unb64(await get(n + '-2.json', add)), o = new Uint8Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
