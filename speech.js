@@ -25,11 +25,11 @@ const Brain = {
   w: null, n: 0, wait: {}, pct: {}, on: null, main: null,
   start() {
     if (this.w || this.main) return;
-    try { this.w = new Worker('engine.js'); } catch { return this.local(); }
+    try { this.w = new Worker('engine.js?v=79d4b6cb'); } catch { return this.local(); }
     this.w.onmessage = ({data:d}) => { if (d.w) { this.pct[d.w] = d.p; this.on?.(d.w, d.p); return; } const p = this.wait[d.id]; delete this.wait[d.id]; d.e ? p?.no(Error(d.e)) : p?.ok(d.r); };
     this.w.onerror = () => { if (this.main) return; this.w = null; const old = Object.values(this.wait); this.wait = {}; this.local(); old.forEach(p => this.ask(p.f, p.a).then(p.ok, p.no)); };
   },
-  local() { const add = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(Error('net')); document.head.append(s); }); this.main = (async () => { for (const f of ['ort.wasm.min.js', 'engine.js']) await add(f); return ENGINE; })(); },
+  local() { const add = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(Error('net')); document.head.append(s); }); this.main = (async () => { for (const f of ['ort.wasm.min.js', 'engine.js?v=79d4b6cb']) await add(f); return ENGINE; })(); },
   ask(f, a) {
     this.start(); if (this.main) return this.main.then(E => E(f, a, (w, p) => { this.pct[w] = p; this.on?.(w, p); }));
     const id = ++this.n; return new Promise((ok, no) => { this.wait[id] = {ok, no, f, a}; this.w.postMessage({id, f, a}); });
@@ -54,7 +54,7 @@ const Mic = {
     return new Promise((ok, no) => {
       const buf = []; let t = 0, floor = 1, voice = 0, quiet = 0, shut = null, done = false;
       const end = () => { if (done) return; done = true; this.stopNow = null; shut?.(); ok(resample(glue(buf), this.ac.sampleRate)); }; this.stopNow = end;
-      this.open((d, r, dt) => { buf.push(d); t += dt; if (t > .15) floor = Math.min(floor, Math.max(r, 2e-4)); level(Math.min(1, r * 12)); if (r > Math.max(floor * 4, .006)) { voice += dt; quiet = 0; } else quiet += dt; if (t > max || voice > .18 && quiet > 1.1 || !voice && t > 6) end(); }).then(f => { shut = f; if (done) f(); }, e => { this.stopNow = null; no(e); });
+      let warm = 0; this.open((d, r, dt) => { if (warm < 2) { warm += dt; if (r < 1e-7 && warm < 1.5) return; warm = 9; } buf.push(d); t += dt; if (t > .15) floor = Math.min(floor, Math.max(r, 2e-4)); level(Math.min(1, r * 12)); if (r > Math.max(floor * 4, .006)) { voice += dt; quiet = 0; } else quiet += dt; if (t > max || voice > .18 && quiet > 1.1 || !voice && t > 6) end(); }).then(f => { shut = f; if (done) f(); }, e => { this.stopNow = null; no(e); });
     });
   },
   // האזנה רצופה: כל הפסקה קצרה בדיבור סוגרת קטע ושולחת אותו, והמיקרופון ממשיך. נעצר אחרי rest שניות של שקט

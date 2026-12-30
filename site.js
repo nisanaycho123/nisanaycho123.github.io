@@ -1,4 +1,4 @@
-window.SITE = {key:"phc_vgcn2u6mxrHh7bMuXo5LTSiMFJAxPzLHdYaHXYJxT8yb", host:'https://eu.i.posthog.com', ui:'https://eu.posthog.com', owner:'ניסן', version:'2026-12-30'};
+window.SITE = {key:"phc_vgcn2u6mxrHh7bMuXo5LTSiMFJAxPzLHdYaHXYJxT8yb", host:'https://eu.i.posthog.com', ui:'https://eu.posthog.com', owner:'ניסן', version:'2026-12-30b'};
 // גרסת החברים: הסכמה, קישור אישי, מדידה, ושאלה בנגיעה אחת. בלי הסכמה שום דבר לא נטען ולא נשלח
 const TR = (() => {
   const C = window.SITE || {}, ls = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { return null; } };

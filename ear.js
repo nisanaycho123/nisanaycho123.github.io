@@ -18,6 +18,11 @@ const EAR = (() => {
   const base = c => { let p = c.codePointAt(0); if (p < 0x1200 || p > 0x135a) return ''; const v = p & 7, to = {0x1210:0x1200, 0x1280:0x1200, 0x1220:0x1230, 0x12d0:0x12a0, 0x1340:0x1338}[p & ~7]; if (to) p = to + v; if (p === 0x1203) p = 0x1200; if (p === 0x12a3) p = 0x12a0; return String.fromCodePoint(p); };
   const CL = [''], ID = {}, MAP = TOK.map((t, i) => { const b = i < 4 || t.length > 1 ? '' : base(t); if (!b) return 0; if (!(b in ID)) { ID[b] = CL.length; CL.push(b); } return ID[b]; }), C = CL.length;
   const enc = s => [...s].map(base).filter(Boolean).map(c => ID[c] ?? 0).filter(Boolean);
+  // כמה שתי הברות קרובות לאוזן: 1 = זהות, 0 = שונות לגמרי. לפיו הברה כמעט נכונה לא נחשבת טעות
+  const VS = [[1,.35,.35,.75,.55,.6,.45,.4],[.35,1,.3,.15,.2,.6,.75,.3],[.35,.3,1,.15,.7,.6,.15,.1],[.75,.15,.15,1,.4,.35,.3,.7],[.55,.2,.7,.4,1,.45,.2,.2],[.6,.6,.6,.35,.45,1,.35,.3],[.45,.75,.15,.3,.2,.35,1,.5],[.4,.3,.1,.7,.2,.3,.5,1]];
+  const CS = {}; for (const x of 'ቈቀ80 ኰከ80 ጐገ80 ተጠ85 ከቀ85 ቸጨ85 ፐጰ90 ሰጸ80 አሀ80 ሀኸ80 ከኸ70 ቀኸ50 በቨ95 በፐ60 በፈ35 ፐፈ50 በወ40 ደተ55 ደጠ50 ገከ55 ገቀ55 ዘሰ60 ዠሸ60 ዠጀ70 ዠዘ40 ሰሸ50 ቸሸ45 ጀቸ50 ጀደ35 ነመ50 ነኘ70 ኘየ40 ለረ50 ለነ35 ረደ35 የአ40 ወአ35 ቨፈ60 አቀ30 ጨጠ40 ቸተ35'.split(' ')) CS[x[0] + x[1]] = CS[x[1] + x[0]] = +x.slice(2) / 100;
+  const r0 = c => String.fromCodePoint(c.codePointAt(0) & ~7), v0 = c => c.codePointAt(0) & 7;
+  const SIM = CL.map((a, i) => Float64Array.from(CL, (b, j) => !i ? 0 : !j ? v0(a) === 5 ? .45 : /[አሀ]/.test(r0(a)) ? .4 : 0 : i === j ? 1 : (r0(a) === r0(b) ? 1 : CS[r0(a) + r0(b)] || 0) * VS[v0(a)][v0(b)]));
   // לוגיטים -> הסתברויות למחלקה; רווח נחשב לשתיקה
   const probs = (lg, T, V) => { const P = new Float64Array(T * C); for (let t = 0; t < T; t++) { let mx = -1e9, s = 0; for (let v = 0; v < V; v++) mx = Math.max(mx, lg[t * V + v]); for (let v = 0; v < V; v++) s += Math.exp(lg[t * V + v] - mx); for (let v = 0; v < V; v++) P[t * C + MAP[v]] += Math.exp(lg[t * V + v] - mx) / s; for (let c = 0; c < C; c++) P[t * C + c] = Math.max(P[t * C + c], 1e-7); } return P; };
   // הסיכוי (לוג) שנאמר בדיוק הרצף הזה
@@ -25,14 +30,14 @@ const EAR = (() => {
   const greedy = (P, T) => { let o = [], p = 0; for (let t = 0; t < T; t++) { let m = 0; for (let c = 1; c < C; c++) if (P[t * C + c] > P[t * C + m]) m = c; if (m && m !== p) o.push(m); p = m; } return o; };
   // לכל אות: כמה סביר שהיא נאמרה, ומה נשמע במקומה
   const letters = (rs, seq) => {
-    const F = rs.map(r => ctc(r.P, r.T, seq));
+    const D = (r, q) => r.d === 2 ? [...q, ...q] : q, F = rs.map(r => ctc(r.P, r.T, D(r, seq)));
     return seq.map((c, i) => {
       const A = new Float64Array(C), q = [...seq];
-      rs.forEach((r, j) => { const v = new Float64Array(C); v[0] = seq.length > 1 ? ctc(r.P, r.T, seq.filter((_, k) => k !== i)) : -1e9; let mx = Math.max(F[j], v[0]); for (let k = 1; k < C; k++) { q[i] = k; v[k] = k === c ? F[j] : ctc(r.P, r.T, q); mx = Math.max(mx, v[k]); } let z = 0; for (let k = 0; k < C; k++) z += v[k] = Math.exp(v[k] - mx); for (let k = 0; k < C; k++) A[k] += v[k] / z / rs.length; });
-      let m = c ? 0 : 1; for (let k = 0; k < C; k++) if (k !== c && A[k] > A[m]) m = k; return {c:CL[c], p:A[c], alt:CL[m], altp:A[m]};
+      rs.forEach((r, j) => { const v = new Float64Array(C); v[0] = seq.length > 1 ? ctc(r.P, r.T, D(r, seq.filter((_, k) => k !== i))) : -1e9; let mx = Math.max(F[j], v[0]); for (let k = 1; k < C; k++) { q[i] = k; v[k] = k === c ? F[j] : ctc(r.P, r.T, D(r, q)); mx = Math.max(mx, v[k]); } let z = 0; for (let k = 0; k < C; k++) z += v[k] = Math.exp((v[k] - mx) / (r.d || 1)); for (let k = 0; k < C; k++) A[k] += v[k] / z / rs.length; });
+      let m = c ? 0 : 1; for (let k = 0; k < C; k++) if (k !== c && A[k] > A[m]) m = k; let near = 0; for (let k = 0; k < C; k++) near += A[k] * SIM[c][k]; return {c:CL[c], p:A[c], near, alt:CL[m], altp:A[m]};
     });
   };
-  const per = (rs, seq) => rs.reduce((n, r) => { const g = r.g ||= greedy(r.P, r.T), F = ctc(r.P, r.T, seq), G = Math.max(F, r.G ??= ctc(r.P, r.T, g)); return n + (F - G) / Math.max(seq.length, 1); }, 0) / rs.length;
+  const per = (rs, seq) => rs.reduce((n, r) => { const g = r.g ||= greedy(r.P, r.T), q = r.d === 2 ? [...seq, ...seq] : seq, F = ctc(r.P, r.T, q), G = Math.max(F, r.G ??= ctc(r.P, r.T, g)); return n + (F - G) / Math.max(q.length, 1); }, 0) / rs.length;
   const text = g => g.map(i => CL[i]).join('');
   let sess = null, ort = null;
   const run = async w => { const [f, n] = feats(prepare(w)), o = await sess.run({feats:new ort.Tensor('float32', f, [1, n, 80]), lengths:new ort.Tensor('int64', BigInt64Array.of(BigInt(n)), [1])}), T = Number(o.logit_lengths.data[0]); return {P:probs(o.logits.data, T, o.logits.dims[2]), T, raw:raw(o.logits.data, T, o.logits.dims[2])}; };
@@ -42,9 +47,10 @@ const EAR = (() => {
   // בודק הקלטה מול התשובות המקובלות. words = כל המילים בקורס, כדי לזהות מתי נאמרה מילה אחרת
   const judge = async (w, accept, words = []) => {
     const rs = []; for (const p of [[.6, .6, .004], [1, 1, .001]]) { PAD = p; rs.push(await run(w)); }
+    if (Math.min(...accept.map(a => enc(a).length)) <= 6 && w.length < SR * 3) { const g = 3600, y = new Float32Array(2 * w.length + g); y.set(w); y.set(w, w.length + g); PAD = [.5, .6, .003]; rs.push({...await run(y), d:2}); }
     const best = accept.map(a => ({a, seq:enc(a)})).filter(x => x.seq.length).map(x => ({...x, per:per(rs, x.seq)})).sort((x, y) => y.per - x.per)[0];
     let o = null; for (const k of words) { const s = enc(k), v = per(rs, s); if (!accept.includes(k) && (!o || v > o.per)) o = {k, per:v}; }
-    return {a:best.a, per:best.per, L:letters(rs, best.seq), other:o, heard:text(rs[0].g)};
+    return {a:best.a, n:best.seq.length, per:best.per, L:letters(rs, best.seq), other:o, heard:text(rs[0].g)};
   };
   return {SR, pad:p => PAD = p, prepare, feats, probs, ctc, greedy, letters, per, text, enc, base, CL, run, judge, write, use:(o, s) => { ort = o; sess = s; }, get ready() { return !!sess; }};
 })();

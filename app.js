@@ -358,17 +358,25 @@ PHRASES.forEach(g => g.p.forEach(p => { READ[p[1]] = p[2]; }));
 // תעתיק של משפט: מוכן מראש, או זה ש־Claude כתב עם התרגום, או אוטומטי
 const rd = t => READ[t] || esc(Object.values(TK.m).find(i => i.a === t && i.p)?.p || '') || heb(clean(t));
 const target = q => q.c ? q.c.a : q.x ? TK.m[q.x]?.a || 'ሰላም' : q.k || les(q.l).s[q.i].a, heOf = q => q.c ? q.c.h : q.x ? esc(TK.m[q.x]?.h || '') : q.k ? W[q.k][2] : les(q.l).s[q.i].h;
-// ציון לכל הברה: 2 ברור, 1 כמעט, 0 לתקן
-const mark3 = p => p >= .25 ? 2 : p >= .04 ? 1 : 0;
+// ציון לכל הברה: 2 ברור, 1 כמעט, 0 לתקן. הברה שנשמעת קרוב אינה טעות
+const mark3 = l => l.p >= .25 || l.near >= .45 ? 2 : l.p >= .04 || l.near >= .12 ? 1 : 0;
+// per = כמה ההקלטה מתאימה למילה, לעומת מה שנשמע הכי סביר. הסף נמדד על דוברי אמהרית: כ־95% מהאמירות הנכונות עוברות, ורק כ־5% ממילים אחרות
+const passAt = n => n === 1 ? -5 : n === 2 ? -4.1 : n === 3 ? -3.7 : n === 4 ? -3.2 : -2.8;
+// צלילים שנבלעים בסוף מילה גם אצל דוברים, והמודל כמעט לא שומע אותם: ו, ה. לא מתקנים עליהם, והסף מקל
+const FADE = /[ዎውህሁ]/;
 const verdict = j => {
-  const m = j.L.map(l => mark3(l.p)); j.s = m.reduce((a, b) => a + b, 0) / m.length / 2;
-  j.o = j.other && j.other.per > j.per + 1.2 && j.per < -1.2 && j.other.per > -1.2 ? j.other.k : '';
-  j.v = j.o ? 0 : m.every(x => x) && j.s >= .85 ? 3 : j.s >= .65 && j.per > -3 ? 2 : j.s >= .3 ? 1 : 0; return j;
+  const N = j.L.length, fade = FADE.test(j.L[N - 1].c), at = passAt(j.n || N) - (fade && N < 4 ? .9 : 0), yes = j.per > at || N === 1 && j.L[0].near >= .3, m = j.m = j.L.map(l => yes && FADE.test(l.c) ? 2 : mark3(l));
+  if (yes) { const w = j.L.reduce((b, l, i) => m[i] < m[b] || m[i] === m[b] && l.p < j.L[b].p ? i : b, 0); j.m = m.map((x, i) => x || (i === w && j.per < at / 2 ? 0 : 1)); } // כשהמילה מובנת מתקנים לכל היותר הברה אחת
+  const s = j.m.reduce((a, b) => a + b, 0) / m.length / 2;
+  j.v = yes ? j.m.every(x => x === 2) || j.per > -.6 ? 3 : 2 : j.per > at - 1.4 || s >= .6 ? 1 : 0;
+  if (m.length === 1 && !j.v) j.v = 1; // הברה אחת קצרה מדי בשביל לפסול
+  j.o = !j.v && j.other && j.other.per > -1.5 && j.other.per > j.per + 2.5 ? j.other.k : '';
+  j.s = j.v === 3 ? Math.max(.9, s) : j.v === 2 ? Math.max(.7, s) : Math.min(.55, s); return j;
 };
-const VT = [['עוד לא', 'לא זיהיתי את זה. הקשב לדוגמה ונסה שוב, לאט וברור.'], ['קרוב', 'חלק מהצלילים עוד לא ברורים.'], ['מבינים אותך', 'יש עוד צליל אחד או שניים ללטש.'], ['מצוין', 'כל ההברות נשמעו ברור.']];
+const VT = [['עוד לא', 'לא זיהיתי את זה. הקשב לדוגמה ונסה שוב, לאט וברור.'], ['קרוב', 'חלק מהצלילים עוד לא ברורים.'], ['מבינים אותך', 'יש עוד צליל אחד או שניים ללטש.'], ['מצוין', 'נשמע ברור.']];
 const safari = (ttl = 'להקליט בלי סרטון', op = !G?.n) => `<details class="tip" ${op ? 'open' : ''}><summary>${ttl}</summary><p>הדפדפן הזה לא מאפשר לדפים להשתמש במיקרופון. ${/iP(hone|ad)/.test(navigator.userAgent) ? 'בספארי' : 'בכרום'} זה אפשרי:</p><ol class="num"><li>העתק את הקישור.</li><li>פתח את ${/iP(hone|ad)/.test(navigator.userAgent) ? 'ספארי' : 'כרום'} והדבק אותו בשורת הכתובת.</li></ol><button class="sec go2" data-link="1">העתקת הקישור</button><p class="lk" dir="ltr">${LINK}</p></details>`;
 // כפתור ההקלטה, עם גל הקול מעליו בזמן דיבור
-const micBtn = (a, idle) => { const cam = Mic.mode === 'file', busy = a.st === 'busy', live = a.st === 'live'; return `<div class="micw ${a.st}">${live ? wvc : ''}${cam && !busy ? `<label class="mic cam" data-k="cam" aria-label="לצלם סרטון קצר">${ic('cam')}<input type="file" accept="video/*,audio/*" capture="user" data-film="1"></label>` : `<button class="mic ${live ? 'live' : ''} ${busy ? 'busy' : ''}" data-k="mic" data-mic="1" ${busy ? 'disabled' : ''} aria-label="${live ? 'לסיים לדבר' : 'להתחיל לדבר'}">${ic(live ? 'stop' : 'mic')}</button>`}<p id="heard" role="status">${a.msg || (live ? 'אני שומע אותך. ההקלטה נעצרת לבד.' : idle || (cam ? 'צלם את עצמך אומר את זה, ואבדוק את הקול' : 'לחץ ודבר, ואגיד לך מה לתקן'))}</p>${cam && !busy ? '<p class="mut">הסרטון נשאר בטלפון שלך.</p>' : ''}</div>`; };
+const micBtn = (a, idle) => { const cam = Mic.mode === 'file', busy = a.st === 'busy', live = a.st === 'live', wait = a.st === 'open'; return `<div class="micw ${a.st}">${live ? wvc : ''}${cam && !busy ? `<label class="mic cam" data-k="cam" aria-label="לצלם סרטון קצר">${ic('cam')}<input type="file" accept="video/*,audio/*" capture="user" data-film="1"></label>` : `<button class="mic ${live ? 'live' : ''} ${busy ? 'busy' : ''}" data-k="mic" data-mic="1" ${busy ? 'disabled' : ''} aria-label="${live ? 'לסיים לדבר' : 'להתחיל לדבר'}">${wait ? '<span class="spn"></span>' : ic(live ? 'stop' : 'mic')}</button>`}<p id="heard" role="status">${a.msg || (wait ? 'רגע, פותח את המיקרופון...' : live ? 'דבר עכשיו. ההקלטה נעצרת לבד.' : idle || (cam ? 'צלם את עצמך אומר את זה, ואבדוק את הקול' : 'לחץ ודבר, ואגיד לך מה לתקן'))}</p>${cam && !busy ? '<p class="mut">הסרטון נשאר בטלפון שלך.</p>' : ''}</div>`; };
 const vSpeak = q => {
   const a = G.a ||= {st:'idle', n:0}, t = target(q), said = a.st === 'res' || a.st === 'show', shown = q.t === 'read' || q.t === 'drill', he = heOf(q), sentence = q.x || q.c || clean(t).includes(' ');
   const model = `<div class="big ${sentence ? 's' : ''}">${spk(t)}<div><b>${rd(t)}</b>${amSp(t)}</div></div>`;
@@ -376,8 +384,8 @@ const vSpeak = q => {
   const ask = shown ? `${q.nw ? `<p class="mut">מילה חדשה, מהסיפור ״${q.nw}״</p>` : ''}${model}<p class="mut">${he}</p>` : `<b class="${sentence ? 't22' : 't28'}">${he}</b>`; let b = '', top = ask, mood = '';
   if (!said) b = micBtn(a) + (Mic.mode === 'file' && Mic.app && a.st !== 'busy' ? safari() : '');
   if (a.st === 'res') {
-    const j = a.j, m = j.L.map(l => mark3(l.p)); let n = 0; const pick = a.tip ?? -1; mood = j.v >= 2 ? 'yes' : 'no';
-    top = `<div class="score v${j.v}" role="status"><b class="t22">${VT[j.v][0]}</b><p>${j.o ? `זה נשמע לי כמו ״${W[j.o][1]}״ (${W[j.o][2]}).` : VT[j.v][1]}</p></div>`;
+    const j = a.j, m = j.m; let n = 0; const pick = a.tip ?? -1; mood = j.v >= 2 ? 'yes' : 'no';
+    top = `<div class="score v${j.v}" role="status"><b class="t22">${VT[j.v][0]}</b><p>${j.o ? `זה נשמע לי כמו ״${W[j.o][1]}״ (${W[j.o][2]}).` : j.v < 2 && a.cut ? 'ההתחלה נחתכה. חכה ל״דבר עכשיו״, ואז אמור.' : VT[j.v][1]}</p></div>`;
     const chips = clean(j.a).split(' ').map(w => `<span class="w">${[...w].filter(c => EAR.base(c)).map(() => { const i = n++, l = j.L[i]; return l ? `<button class="s${m[i]}" style="--i:${Math.min(i, 14)}" data-ch="${i}" aria-pressed="${pick === i}" aria-label="${toHeb(l.c)}, ${['לתקן', 'כמעט', 'ברור'][m[i]]}"><b>${toHeb(l.c)}</b>${amSp(l.c)}<i>${['✕', '~', '✓'][m[i]]}</i></button>` : ''; }).join('')}</span>`).join('');
     const worst = j.L.map((l, i) => [l.p, i]).filter(x => m[x[1]] < 2).sort((x, y) => x[0] - y[0]).slice(0, 2).map(x => x[1]), show = pick >= 0 ? [pick] : worst;
     if (j.v || !j.o) b += `<div class="syl" data-k="syl${a.n}">${chips}</div>`;
@@ -389,28 +397,30 @@ const vSpeak = q => {
   if (alt?.length) b += `<div class="tip"><h3>גם זה נכון</h3><p>${alt.slice(0, 3).map(x => `${heb(x)} <span class="am mut" lang="am">${x}</span>`).join('<br>')}</p></div>`;
   return shell(prog(), `${ent('q' + qid(), `<p class="mut">${label()}, ${G.n + 1} מתוך ${G.qs.length}</p><h2>${(q.x || q.c) && q.t === 'drill' ? 'אמור את המשפט' : TT[q.t]}</h2>`)}${gran(top, mood, qid() + (said ? a.st : ''), null)}${ent('a' + qid(), b, 'qa')}`, speakFoot(), {b:'quiz spk', k:'quiz' + G.ph});
 };
-const speakFoot = () => { const a = G.a; return a.st === 'res' ? `<div class="two"><button class="sec" data-again="1">לנסות שוב</button><button class="go" data-rate="${a.j.v >= 2 ? 1 : 0}">להמשיך</button></div>` : a.st === 'show' ? `<p class="mut c" style="margin-bottom:8px">איך יצא לך?</p><div class="two"><button class="sec" data-rate="0">עוד לא</button><button class="go" data-rate="1">אמרתי נכון</button></div>` : `<div class="two"><button class="sec" data-skip="1">לדלג</button><button class="sec" data-show="1">בלי הקלטה</button></div>`; };
+const speakFoot = () => { const a = G.a; return a.st === 'res' ? `<div class="two"><button class="sec" data-again="1">לנסות שוב</button><button class="go" data-rate="${a.j.v >= 2 ? 1 : 0}">להמשיך</button></div>${a.j.v < 2 ? '<button class="lnk" data-rate="1" data-sure="1">אמרתי נכון, להמשיך</button>' : ''}` : a.st === 'show' ? `<p class="mut c" style="margin-bottom:8px">איך יצא לך?</p><div class="two"><button class="sec" data-rate="0">עוד לא</button><button class="go" data-rate="1">אמרתי נכון</button></div>` : `<div class="two"><button class="sec" data-skip="1">לדלג</button><button class="sec" data-show="1">בלי הקלטה</button></div>`; };
 const reveal = msg => { const a = G.a; a.st = 'show'; a.msg = msg || ''; render(); if (!msg) { last = ''; say(target(cur())); } };
 const BACK = 'amharic-back', ses = (k, v) => { try { return v === undefined ? sessionStorage.getItem(k) : v === null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} };
 // משאיר רק את הדיבור, עם מעט שקט משני הצדדים
 const trim = x => { const h = 320, e = []; for (let i = 0; i + h <= x.length; i += h) { let s = 0; for (let j = 0; j < h; j++) s += x[i + j] ** 2; e.push(Math.sqrt(s / h)); } const mx = Math.max(0, ...e), fl = [...e].sort((a, b) => a - b)[e.length >> 3] || 0, th = Math.max(mx * .06, fl * 2.5), a = e.findIndex(v => v > th), z = e.length - 1 - [...e].reverse().findIndex(v => v > th); return mx < .003 || a < 0 ? null : x.slice(Math.max(0, a * h - 3200), Math.min(x.length, z * h + 4800)); };
+// הדיבור התחיל לפני ההקלטה: כבר ב־60 האלפיות הראשונות יש קול כמעט מלא
+const cutStart = x => { const e = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += x[i] ** 2; return Math.sqrt(s / Math.max(1, b - a)); }; let m = 0; for (let i = 0; i + 960 <= x.length; i += 960) m = Math.max(m, e(i, i + 960)); return x.length > 4800 && e(0, 960) > m * .3; };
 // הקלטה אחת לתוך a, עם כל הודעות המצב. מחזירה את הקול, או כלום אם לא יצא
 const capture = async (a, file) => {
-  if (a.st === 'live') return void Mic.stop(); if (a.st === 'busy') return; halt(); player.pause(); a.msg = ''; a.tip = null; a.n = (a.n || 0) + 1;
+  if (a.st === 'live' || a.st === 'open') return void Mic.stop(); if (a.st === 'busy') return; halt(); player.pause(); a.msg = ''; a.tip = null; a.n = (a.n || 0) + 1;
   const on = () => G?.a === a, idle = m => { TR.ev('mic_msg', {m}); if (!on()) return; a.st = 'idle'; a.msg = m; render(); }, note = m => { a.msg = m; const h = $('#heard'); if (on() && h) h.textContent = m; };
   Brain.on = (w, p) => { if (w === 'ear' && a.st === 'busy') note(p < 100 ? `מוריד את בודק ההגייה: ${p}%. רק בפעם הראשונה.` : 'בודק...'); }; Brain.load('ear').catch(() => {}); let x;
   if (file) { a.st = 'busy'; a.msg = 'מחלץ את הקול מהסרטון...'; render(); try { x = await Mic.file(file); } catch { return idle('לא הצלחתי לפתוח את הקובץ הזה. נסה לצלם שוב.'); } }
   else {
-    a.st = 'live'; wave.reset(); render(); if (!ses('mic-ok')) ses(BACK, JSON.stringify({V, G:{...G, a:null}, t:Date.now()}));
-    try { x = await Mic.record(v => { wave.push(v); $('.mic.live')?.style.setProperty('--lv', v.toFixed(2)); }); ses('mic-ok', '1'); ses(BACK, null); }
+    a.st = 'open'; const w0 = Date.now(); wave.reset(); render(); if (!ses('mic-ok')) ses(BACK, JSON.stringify({V, G:{...G, a:null}, t:Date.now()}));
+    try { x = await Mic.record(v => { if (a.st === 'open' && on()) { a.st = 'live'; a.wait = Date.now() - w0; render(); } wave.push(v); $('.mic.live')?.style.setProperty('--lv', v.toFixed(2)); }); ses('mic-ok', '1'); ses(BACK, null); }
     catch (e) { const n = +ses('mic-no') + 1; ses('mic-no', n); if (e?.name === 'NotFoundError' || n > 2) Mic.off = true; return idle(Mic.off ? 'אין כאן גישה למיקרופון. אפשר לצלם סרטון קצר במקום.' : 'צריך לאשר גישה למיקרופון. אשר, ולחץ שוב.'); }
   }
-  if (!on()) return; const c = trim(x); if (!c) return idle('לא שמעתי כלום. נסה שוב, קצת יותר חזק וקרוב לטלפון.');
+  if (!on()) return; a.cut = !file && cutStart(x); const c = trim(x); if (!c) return idle('לא שמעתי כלום. נסה שוב, קצת יותר חזק וקרוב לטלפון.');
   if (a.url) URL.revokeObjectURL(a.url); a.url = wavUrl(c); a.st = 'busy'; a.msg = Brain.ready('ear') ? 'בודק...' : 'מכין את בודק ההגייה...'; render(); return c;
 };
 const mic = async file => {
   if (G.v === 'conv') return convMic(file); const q = cur(), a = G.a, c = await capture(a, file), on = () => G?.a === a; if (!c || !on()) return;
-  try { const t = target(q), j = await Brain.ask('judge', {x:c, accept: q.t === 'say' && q.k ? [q.k, ...(ALSO[q.k] || []).filter(k => /[\u1200-\u135a]/.test(k))] : [t], words:q.k ? Object.keys(W) : []}); if (!on()) return; a.j = verdict(j); TR.ev('speak', {t, level:a.j.v, score:Math.round((j.s || 0) * 100), other:!!j.o, attempt:a.n}); a.msg = ''; a.st = 'res'; if (q.k) { S.pr[q.k] = [Math.round(j.o ? 0 : j.s * 100), Date.now()]; save(); } render(); }
+  try { const t = target(q), j = await Brain.ask('judge', {x:c, accept: q.t === 'say' && q.k ? [q.k, ...(ALSO[q.k] || []).filter(k => /[\u1200-\u135a]/.test(k))] : [t], words:q.k ? Object.keys(W) : []}); if (!on()) return; a.j = verdict(j); TR.ev('speak', {t, he:q.k && W[q.k]?.[2], level:a.j.v, score:Math.round((j.s || 0) * 100), fit:Math.round(j.per * 100) / 100, heard:j.heard, other:j.o || undefined, marks:j.m.join(''), cut:!!a.cut, secs:Math.round(c.length / 1600) / 10, peak:Math.round(c.reduce((m, v) => Math.max(m, Math.abs(v)), 0) * 100) / 100, rate:Mic.ac?.sampleRate, wait_ms:a.wait, mode:Mic.mode, attempt:a.n}); a.msg = ''; a.st = 'res'; if (q.k) { S.pr[q.k] = [Math.round(j.o ? 0 : j.s * 100), Date.now()]; save(); } render(); }
   catch (e) { console.warn('ear', e); TR.ev('speak_fail', {m:String(e?.message)}); if (on()) reveal('בודק ההגייה לא נטען, אולי בגלל החיבור לאינטרנט. בינתיים אפשר להשוות לבד.'); }
 };
 const rate = good => { const q = cur(); Mic.stop(); grade(q, good); cont(); };
@@ -729,7 +739,7 @@ app.addEventListener('click', e => {
   else if (d.show) reveal();
   else if (d.ch) { G.a.tip = G.a.tip === +d.ch ? null : +d.ch; render(); }
   else if (d.link) { const L = LINK + (d.link === 'talk' ? '#talk' : ''), ok = () => { b.textContent = 'הקישור הועתק'; setTimeout(() => { if (b.isConnected) b.textContent = 'העתקת הקישור'; }, 2000); }, no = () => { b.textContent = 'סמן והעתק את הקישור שמתחת'; }; navigator.clipboard?.writeText ? navigator.clipboard.writeText(L).then(ok, no) : no(); }
-  else if (d.rate) rate(d.rate === '1');
+  else if (d.rate) { if (d.sure) TR.ev('said_right', {t:target(cur()), level:G.a?.j?.v, fit:G.a?.j?.per, heard:G.a?.j?.heard}); rate(d.rate === '1'); }
   else if (d.again) { G.a = null; render(); }
   else if (d.skip) { Mic.stop(); G.qs.splice(G.n--, 1); if (!G.rd) G.tot--; cont(); }
   else if (d.mine) { player.src = G.a.url; player.playbackRate = 1; player.play().catch(() => {}); }

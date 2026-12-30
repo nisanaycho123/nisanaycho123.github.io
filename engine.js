@@ -1,5 +1,5 @@
 // מריץ את המודלים בתהליך נפרד, כדי שהמסך והמיקרופון לא ייעצרו. בלי Worker הקובץ נטען בדף עצמו.
-if (typeof document === 'undefined') importScripts('ort.wasm.min.js', 'ear.js');
+if (typeof document === 'undefined') importScripts('ort.wasm.min.js', 'ear.js?v=258b3129');
 const ENGINE = (() => {
   const T64 = (() => { const t = new Uint8Array(128); [...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'].forEach((c, i) => t[c.charCodeAt(0)] = i); return t; })();
   // קובץ JSON שמכיל מחרוזת base64 אחת, מפוענח ישר מהבייטים
