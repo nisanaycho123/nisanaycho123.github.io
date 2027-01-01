@@ -1,4 +1,4 @@
-window.SITE = {key:"phc_vgcn2u6mxrHh7bMuXo5LTSiMFJAxPzLHdYaHXYJxT8yb", host:'https://eu.i.posthog.com', ui:'https://eu.posthog.com', owner:'ניסן', version:'2026-12-30.205042'};
+window.SITE = {key:"phc_vgcn2u6mxrHh7bMuXo5LTSiMFJAxPzLHdYaHXYJxT8yb", host:'https://eu.i.posthog.com', ui:'https://eu.posthog.com', owner:'ניסן', version:'2027-01-01.124925'};
 // גרסת החברים: הסכמה, קישור אישי, מדידה, ושאלה בנגיעה אחת. בלי הסכמה שום דבר לא נטען ולא נשלח
 const TR = (() => {
   const C = {...window.SITE, version:document.querySelector('meta[name=ver]')?.content || window.SITE?.version}, ls = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { return null; } };
@@ -19,13 +19,13 @@ const TR = (() => {
   const start = () => {
     if (up || !ok()) return; seen = document.hidden ? 0 : Date.now();
     const v = +ls('am-visits') + 1, last = +ls('am-last'), first = +ls('am-first') || Date.now(); ls('am-visits', v); ls('am-last', Date.now()); ls('am-first', first);
-    ev('open', {visit:v, days_since_last:last ? Math.round((Date.now() - last) / 864e5) : null, days_since_first:Math.round((Date.now() - first) / 864e5), installed:alone(), moved:ls('am-moved') === '1', version:C.version});
+    ev('open', {visit:v, days_since_last:last ? Math.round((Date.now() - last) / 864e5) : null, days_since_first:Math.round((Date.now() - first) / 864e5), installed:alone(), moved:ls('am-moved') === '1', version:'v' + C.version});
     if (!C.key) return; const s = document.createElement('script'); s.src = 'ph.js'; s.onload = () => {
       posthog.init(C.key, {defaults:'2026-08-30', api_host:C.host, ui_host:C.ui, person_profiles:'always', persistence:'localStorage', autocapture:true, rageclick:true, capture_dead_clicks:true, enable_heatmaps:true, capture_pageview:true, capture_pageleave:true, capture_exceptions:true, capture_performance:true, disable_surveys:true,
         before_send:e => { if (e && e.event !== '$snapshot') for (const k of ['properties', '$set', '$set_once']) { const j = e[k] && JSON.stringify(e[k]); if (j?.includes('#p=')) e[k] = JSON.parse(j.replace(/#p=[\w-]*/g, '')); } return e; }, // ההתקדמות שבכתובת הסמל לא נשלחת
         session_recording:{maskAllInputs:true, maskTextSelector:'.ph-mask', blockSelector:'.ph-no-capture'}});
       if (who()) posthog.identify('friend:' + who(), {name:who(), by:ls('am-code') ? 'link' : 'typed'});
-      posthog.register({app_version:C.version}); up = true; Q.splice(0).forEach(([e, p]) => posthog.capture(e, p));
+      posthog.register({app_version:'v' + C.version}); up = true; Q.splice(0).forEach(([e, p]) => posthog.capture(e, p));
     }; document.head.append(s);
   };
   // זמן פעיל: רק כשהדף על המסך. נשלח בכל פעם שיוצאים ממנו
@@ -85,6 +85,6 @@ const TR = (() => {
   addEventListener('popstate', () => { if (!held) return; held = false; if (back) { const f = back; back = null; f(); } else history.back(); });
   return {ev, card, settings, deep, keep,
     // מסך חדש: מה נפתח, וכמה זמן היה הקודם
-    scr(k, p) { t0 = Date.now(); busy = !!p && 'ph' in p; if (k === scr) return; const was = scr, s = scrAt ? Math.round((Date.now() - scrAt) / 1000) : 0; scr = k; scrAt = Date.now(); n++; if (up) posthog.register({screen:k}); ev('screen', {...p, screen:k, from:was, from_seconds:s}); if (nv) setTimeout(upd, 50); },
+    scr(k, p) { busy = !!p && 'ph' in p; if (k === scr) return; const was = scr, s = scrAt ? Math.round((Date.now() - scrAt) / 1000) : 0; scr = k; scrAt = Date.now(); n++; if (up) posthog.register({screen:k}); ev('screen', {...p, screen:k, from:was, from_seconds:s}); if (nv) setTimeout(upd, 50); },
     ms: () => Date.now() - t0, mark: () => { t0 = Date.now(); }};
 })();

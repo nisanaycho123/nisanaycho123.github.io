@@ -42,22 +42,28 @@ const Mic = {
   app: IOS ? !/Safari\//.test(UA) : /; wv\)|Electron|Claude\//.test(UA), // דפדפן שבתוך אפליקציה אחרת
   off: false, stopNow: null, ac: null,
   get mode() { return this.app || this.off || !navigator.mediaDevices?.getUserMedia ? 'file' : 'mic'; },
-  // חיבור אחד לקול לכל הביקור, כי באייפון אפשר לפתוח אותו רק מתוך לחיצה
-  ctx() { const AC = window.AudioContext || window.webkitAudioContext; if (!this.ac || this.ac.state === 'closed') this.ac = new AC(); this.ac.resume?.()?.catch?.(() => {}); return this.ac; },
+  // חיבור חדש לקול בכל הקלטה. חיבור שנשאר פתוח ״נרדם״ באייפון אחרי שיוצאים מהדף וחוזרים, וגם מחליש את ההשמעה
+  dead: true, ctx() { const AC = window.AudioContext || window.webkitAudioContext; if (!this.ac || this.dead || this.ac.state === 'closed') { this.shutAc(); this.ac = new AC(); this.dead = false; } this.ac.resume?.()?.catch?.(() => {}); return this.ac; },
+  shutAc() { this.dead = true; try { const p = this.ac?.state !== 'closed' && this.ac?.close(); p?.catch?.(() => {}); } catch {} },
   // פותח את המיקרופון ומעביר כל קטע קול ל-block. מחזיר פונקציה שסוגרת
-  async open(block) {
+  async open(block, keep) {
     const ac = this.ctx(), st = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:true, channelCount:1}});
     await ac.resume?.(); const src = ac.createMediaStreamSource(st), pr = ac.createScriptProcessor(2048, 1, 1); let on = true;
     pr.onaudioprocess = e => { if (!on) return; const d = new Float32Array(e.inputBuffer.getChannelData(0)); let s = 0; for (const v of d) s += v * v; block(d, Math.sqrt(s / d.length), d.length / ac.sampleRate); };
-    src.connect(pr); pr.connect(ac.destination); return () => { on = false; pr.disconnect(); src.disconnect(); st.getTracks().forEach(t => t.stop()); };
+    src.connect(pr); pr.connect(ac.destination); return () => { on = false; pr.disconnect(); src.disconnect(); st.getTracks().forEach(t => t.stop()); if (this.ac !== ac) ac.close?.()?.catch?.(() => {}); else if (!keep) this.shutAc(); };
   },
   // הקלטה אחת שנעצרת לבד אחרי שמסיימים לדבר. level מקבל את עוצמת הקול לציור
   record(level, max = 8) {
     return new Promise((ok, no) => {
-      const buf = []; let t = 0, floor = 1, voice = 0, quiet = 0, shut = null, done = false, got = 0, dog = 0;
+      const buf = [], lv = []; let t = 0, top = 0, voice = 0, quiet = 0, shut = null, done = false, got = 0, dog = 0, again = 0;
       const end = () => { if (done) return; done = true; clearInterval(dog); this.on = false; this.stopNow = null; shut?.(); ok(resample(glue(buf), this.ac.sampleRate)); }; this.stopNow = end;
-      let warm = 0; const open = this.open((d, r, dt) => { got = Date.now(); this.on = true; if (warm < 2) { warm += dt; if (r < 1e-7 && warm < 1.5) return; warm = 9; } buf.push(d); t += dt; if (t > .15) floor = Math.min(floor, Math.max(r, 2e-4)); level(Math.min(1, r * 12)); if (r > Math.max(floor * 4, .006)) { voice += dt; quiet = 0; } else quiet += dt; if (t > max || voice > .18 && quiet > 1.1 || !voice && t > 6) end(); });
-      open.then(f => { shut = f; if (done) return f(); got = Date.now(); dog = setInterval(() => { if (Date.now() - got < 3500) return; clearInterval(dog); if (buf.length) return end(); done = true; this.on = false; this.stopNow = null; f(); try { this.ac.close(); } catch {} this.ac = null; no(Object.assign(Error('no sound'), {name:'NoSound'})); }, 500); }, e => { if (done) return; done = true; this.stopNow = null; no(e); });
+      let warm = 0; const heard = (d, r, dt) => { if (done) return; got = Date.now(); this.on = true; if (warm < 2) { warm += dt; if (r < 1e-7 && warm < 1.5) return; warm = 9; } buf.push(d); t += dt; level(Math.min(1, r * 12));
+        // מה נחשב דיבור נקבע ביחס לרעש בחדר ולעוצמה של מי שמדבר, ומחושב מחדש על כל ההקלטה, כדי שגם דיבור שקט ייעצר בזמן
+        lv.push([r, dt]); if (t > .15) top = Math.max(top, r); const fl = lv.slice(3).map(x => x[0]).sort((a, b) => a - b), th = Math.max((fl[fl.length * .2 | 0] || 0) * 2.5, .003, top * .1); voice = quiet = 0; for (const [q, x] of lv) if (q > th) { voice += x; quiet = 0; } else quiet += x;
+        if (t > max || voice > .1 && quiet > 1.1 || voice <= .1 && t > 6) end(); };
+      const fail = e => { if (done) return; done = true; clearInterval(dog); this.on = false; this.stopNow = null; shut ? shut() : this.shutAc(); no(e); };
+      // המיקרופון נפתח ולא הגיע ממנו קול: פותחים שוב לבד פעם אחת, ורק אז מודיעים
+      const go = () => this.open(heard).then(f => { const old = shut; shut = f; old?.(); if (done) return f(); got = Date.now(); clearInterval(dog); dog = setInterval(() => { if (Date.now() - got < (again ? 3500 : 2200)) return; clearInterval(dog); if (buf.length) return end(); if (again++) return fail(Object.assign(Error('no sound'), {name:'NoSound'})); warm = 0; this.dead = true; go(); }, 300); }, fail); go();
     });
   },
   // האזנה רצופה: כל הפסקה קצרה בדיבור סוגרת קטע ושולחת אותו, והמיקרופון ממשיך. נעצר אחרי rest שניות של שקט
@@ -71,12 +77,12 @@ const Mic = {
         if (loud) { if (!buf.length) { buf = pre; len = pre.length * dt; pre = []; } voice += dt; quiet = idle = 0; } else { quiet += dt; idle += dt; }
         if (buf.length || loud) { buf.push(d); len += dt; if (quiet > gap || len > long && quiet > .15 || len > long + 4) cut(); } else { pre.push(d); if (pre.length * dt > .35) pre.shift(); }
         if (idle > rest) end();
-      }).then(f => { shut = f; if (done) f(); }, e => { this.stopNow = null; no(e); });
+      }, true).then(f => { shut = f; if (done) f(); }, e => { this.stopNow = null; no(e); });
     });
   },
   stop() { try { this.stopNow?.(); } catch {} },
   // יצאו מהדף באמצע הקלטה: סוגרים את המיקרופון. חלון האישור של המיקרופון לא נחשב יציאה
-  on: false, away() { if (this.on) this.stop(); },
+  on: false, away() { if (this.on) this.stop(); this.dead = true; },
   // סרטון או הקלטה שנבחרו מהטלפון
   async file(f, max = 15) {
     const ac = this.ctx(), b = await f.arrayBuffer(); let a; const dec = x => new Promise((y, n) => { const p = ac.decodeAudioData(x, y, n); p?.then?.(y, n); });

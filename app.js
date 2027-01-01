@@ -8,6 +8,7 @@ const COL = {...Object.fromEntries(['s1', 's2', 's3', 's4', 's5', 's6'].map(k =>
 const col = id => `--a:${COL[id][0]};--b:${COL[id][1]}${COL[id][2] ? ';--m:' + COL[id][2] : ''}`;
 const tile = id => `<span class="tile" style="${col(id)}"><img src="${ICO[id]}" alt=""></span>`;
 const IC = {
+  down:'<path d="M6 9l6 6 6-6"/>',
  path:'<path d="M5 20c0-6 14-4 14-10S9 8 9 4"/><circle cx="5" cy="20" r="2"/>', rep:'<path d="M4 12a8 8 0 0 1 14-5l2 2M20 12a8 8 0 0 1-14 5l-2-2M20 4v5h-5M4 20v-5h5"/>',
  words:'<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM9 9h6M9 13h6"/>', listen:'<path d="M4 18v-5a8 8 0 0 1 16 0v5M4 14h3v6H4zM17 14h3v6h-3z"/>', mic:'<path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/>', talk:'<path d="M4 5h11v8H9l-3 3v-3H4zM18 9h2v8h-2v3l-3-3h-5v-1"/>', bin:'<path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13M10 11v5M14 11v5"/>', pen:'<path d="M5 19l1-4L16 5l3 3L9 18z"/>', send:'<path d="M12 19V6M6 12l6-6 6 6"/>', cam:'<path d="M4 7h11v10H4zM15 11l5-3v8l-5-3"/>', stop:'<path d="M7 7h10v10H7z" fill="currentColor"/>', play:'<path d="M8 5l11 7-11 7z" fill="currentColor"/>', pause:'<path d="M8 5v14M16 5v14" stroke-width="4"/>', nx:'<path d="M6 6l8 6-8 6zM18 6v12"/>', pv:'<path d="M18 6l-8 6 8 6zM6 6v12"/>',
  bulb:'<path d="M9 17.500h6M10 20.500h4M12 3.500a6 6 0 0 0-3.600 10.800c.7.6 1 1.200 1.100 2.200h5c.1-1 .4-1.600 1.100-2.200A6 6 0 0 0 12 3.500z"/>', mouth:'<path d="M3 11.500C6 7.500 8.500 7 12 9c3.500-2 6-1.500 9 2.500-2.500 4-5.500 6-9 6s-6.500-2-9-6zM3 11.500c3.500 1.500 5.500 1.200 9 1.200s5.500.3 9-1.200"/>', gear:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.300"/><circle cx="9" cy="17" r="2.300"/>', close:'<path d="M7 7l10 10M17 7L7 17"/>',
@@ -82,7 +83,7 @@ const urls = {}, url = t => urls[t] ||= URL.createObjectURL(new Blob([Uint8Array
 for (const q of ['#voice', '#voice-ser']) $(q)?.addEventListener('load', () => { document.body.classList.remove('ldaudio'); const w = waiting; waiting = ''; if (w) say(w); if (PL.want) playT(); });
 $('#voice').addEventListener('error', () => document.body.classList.add('noaudio'));
 const VF = [...document.querySelectorAll('script[src*="voice"]')].map(s => ({s, bad:false, at:0})); VF.forEach(f => f.s.addEventListener('error', () => { f.bad = true; }));
-const revoice = () => VF.forEach(f => { if (!f.bad || Date.now() - f.at < 4000) return; f.at = Date.now(); const n = document.createElement('script'); n.src = f.s.src; n.onload = () => { f.bad = false; document.body.classList.remove('noaudio', 'ldaudio'); const w = waiting; waiting = ''; if (w) say(w); if (PL.want) playT(); }; n.onerror = () => { n.remove(); document.body.classList.add('noaudio'); }; document.head.append(n); });
+const revoice = () => VF.forEach(f => { if (!f.bad || Date.now() - f.at < 4000) return; f.at = Date.now(); const n = document.createElement('script'); n.src = f.s.src; n.onload = () => { f.bad = false; document.body.classList.remove('noaudio', 'ldaudio'); const w = waiting; waiting = ''; if (w) say(w); if (PL.want) playT(); }; n.onerror = () => { n.remove(); document.body.classList.remove('ldaudio'); document.body.classList.add('noaudio'); clearTimeout(noT); noT = setTimeout(() => document.body.classList.remove('noaudio'), 5000); }; document.head.append(n); });
 addEventListener('online', revoice);
 const clip = t => window.VOICE?.[t] || window.PVOICE?.[t] || window.CVOICE?.[t] || window.SVOICE?.[t], TRK = id => window.TRACK?.[id] || window.STRACK?.[id];
 const bank = {}; let turn = 0; // משפטים שהמכשיר כבר הקריא
@@ -105,11 +106,11 @@ const say = (t, on) => { // נגיעה שנייה באותו רמקול משמי
   player.playbackRate = player.defaultPlaybackRate = slow ? .65 : 1;
   return new Promise(ok => {
     if (c) segT = setInterval(() => { if (player.currentTime >= c[1] + .15 || player.ended) { clearInterval(segT); player.pause(); ok(true); } }, 50); else player.onended = () => ok(true);
-    player.play().then(() => { document.body.dataset.played = t; document.body.classList.remove('noaudio'); }).catch(e => { if (e?.name !== 'AbortError') { TR.ev('no_sound', {t, m:e?.name}); document.body.classList.add('noaudio'); clearTimeout(noT); noT = setTimeout(() => document.body.classList.remove('noaudio'), 5000); } ok(); });
+    player.play().then(() => { document.body.dataset.played = t; document.body.classList.remove('noaudio'); }).catch(e => { if (e?.name === 'NotAllowedError' && !tapped) return ok(); if (e?.name !== 'AbortError') { TR.ev('no_sound', {t, m:e?.name}); document.body.classList.add('noaudio'); clearTimeout(noT); noT = setTimeout(() => document.body.classList.remove('noaudio'), 5000); } ok(); });
   });
 };
 // באייפון נגן מתנגן בלי לחיצה רק אחרי שהופעל פעם אחת מתוך לחיצה
-let noT = 0;
+let noT = 0, tapped = 0; addEventListener('pointerdown', () => { tapped = 1; }, {once:true, capture:true});
 document.addEventListener('click', () => { if (!player.src) { player.src = wavUrl(new Float32Array(400)); player.play().catch(() => {}); } }, {once:true, capture:true});
 const spk = t => `<button class="sp" data-say="${esc(t)}" aria-label="השמעה">${ic('sp')}</button>`;
 
@@ -156,7 +157,10 @@ const minT = n => n === 1 ? 'כדקה' : n === 2 ? 'כ־2 דקות' : `כ־${n} 
 const doneS = id => S.stars[id] ? 3 : S.st[id] || 0;
 const stnOf = g => g.v === 'story' || g.v === 'brk' ? 0 : g.ph === 'play' ? 1 : 2;
 const slot = g => g?.ph === 'exam' ? 'exam' : g?.id && (!g.ph || g.ph === 'play' || g.ph === 'test') ? g.id : '';
-const keepPlace = () => { const id = slot(G); if (!id || ['cover', 'end', 'bye'].includes(G.v)) return; const {a, rx, ...g} = G; S.place[id] = {g:JSON.stringify({...g, fb:null, pre:0}), t:Date.now()}; Object.keys(S.place).sort((x, y) => S.place[y].t - S.place[x].t).slice(8).forEach(k => delete S.place[k]); save(); };
+// חזרה על תחנה שכבר הסתיימה לא נוגעת במקום ששמור בתחנה מאוחרת יותר
+const ahead = (id, k) => { const p = id !== 'exam' && placeOf(id); return !!p && stnOf(p) > k && doneS(id) > k; };
+// שאלה שכבר נענתה לא חוזרת: שומרים את השאלה הבאה
+const keepPlace = () => { const id = slot(G); if (!id || ['cover', 'end', 'bye'].includes(G.v) || G.ph !== 'exam' && ahead(id, stnOf(G))) return; const {a, rx, ...g} = G; if (g.fb !== null && g.fb !== undefined && g.qs?.[g.n + 1]) g.n++; S.place[id] = {g:JSON.stringify({...g, fb:null, pre:0}), t:Date.now()}; Object.keys(S.place).sort((x, y) => S.place[y].t - S.place[x].t).slice(8).forEach(k => delete S.place[k]); save(); };
 const dropPlace = id => { if (S.place[id]) S.place[id] = {g:'', t:Date.now()}; };
 // שאלה ששמורה מביקור קודם תקפה רק אם המילים והמשפטים שלה עוד קיימים
 const okQ = q => (q.t === 'match' ? q.k : [q.k, ...(['mean', 'rev', 'hear', 'gap'].includes(q.t) ? q.o : [])]).every(k => !k || W[k]) && (q.l == null || !!les(q.l)?.[q.t === 'story' ? 'q' : 's'][q.i]) && (q.t !== 'hearS' || q.o.every(r => { const [a, b] = r.split(':'); return les(a)?.s[b]; }));
@@ -164,9 +168,9 @@ const placeOf = id => { try { const g = JSON.parse(S.place[id]?.g || 'null'); re
 const whereT = g => g.v === 'story' ? `משלב ${g.stg + 1}` : g.v === 'brk' ? `ממשפט ${g.i + 1}` : g.v === 'last' ? 'מתחילת המבחן' : g.rd || g.v === 'fix' ? 'מסיבוב התיקונים' : g.ph === 'play' ? `ממשחק ${g.n + 1}` : `משאלה ${g.n + 1}`;
 const lastPlace = () => Object.keys(S.place).filter(placeOf).sort((a, b) => S.place[b].t - S.place[a].t)[0];
 const cover = id => { halt(); G = {id, v:'cover', fin:-1}; render(1); };
-const station = (id, k) => { dropPlace(id); if (k === 0) { G = {id, v:'story', stg:0, i:0}; load(id, 1); render(1); } else if (k === 1) { G = {id}; qset('play', play(les(id)), id); } else { G = {id, v:'last'}; load(id, 1); render(1); } };
+const station = (id, k) => { if (!ahead(id, k)) dropPlace(id); if (k === 0) { G = {id, v:'story', stg:0, i:0}; load(id, 1); render(1); } else if (k === 1) { G = {id}; qset('play', play(les(id)), id); } else { G = {id, v:'last'}; load(id, 1); render(1); } };
 const resume = id => { const g = placeOf(id); if (!g) return cover(id); G = {...g, a:null, fb:null, pre:0}; if (G.v === 'story' || G.v === 'last') load(id, 1); render(1); };
-const stationDone = k => { const id = G.id; TR.ev('station_done', {lesson:id, station:k + 1}); S.st[id] = Math.max(S.st[id] || 0, k + 1); dropPlace(id); mark(); S.ls = day(); G = {id, v:'cover', fin:k}; save(); render(1); };
+const stationDone = k => { const id = G.id; TR.ev('station_done', {lesson:id, station:k + 1}); if (!ahead(id, k)) dropPlace(id); S.st[id] = Math.max(S.st[id] || 0, k + 1); mark(); S.ls = day(); G = {id, v:'cover', fin:k}; save(); render(1); };
 
 // כמה מהמילים בכל הסיפורים כבר מוכרות: מילה נספרת אחרי שידעת אותה במבחן אחד לפחות
 const TOKENS = LESSONS.filter(l => !isSer(l)).flatMap(l => l.s.flatMap(s => s.w.map(w => BASE(w[0]))));
@@ -200,7 +204,7 @@ const minute = () => {
 const minDone = () => { const q = G.qs.find(x => x.nw); if (q) meet(q.k); const first = !today(); mark(); if (G.back && !S.back.includes(day())) { S.back.push(day()); H.fresh = 'flower'; } S.min = day(); TR.ev('minute_done', {}); G = {ph:'min', v:'bye', back:G.back, first}; save(); render(1); };
 const sayCard = c => { const p = sayNow(), did = saidToday(); return `<div class="say1 ${c || ''}" data-k="say1"><p class="mut">${did ? 'אמרת היום' : 'לומר היום למישהו'}</p><div class="big s">${spk(p[0])}<div><b>${rd(p[0])}</b>${amSp(p[0])}<p class="hs">${p[1]}</p></div></div>${did ? `<p class="didit">${TICK} נשמר ברגעים שלך</p>` : `<div class="row2"><span class="mut">${p[2]}</span><button class="pill" data-said="1">אמרתי</button></div>`}</div>`; };
 // בבית: שורה אחת. אחרי שאמרת היא מתכווצת
-const sayRow = () => { const p = sayNow(); return saidToday() ? `<p class="didit" data-k="sayr">${TICK} היום נספר, ואמרת ״${rd(p[0])}״</p>` : `<div class="rowb min" data-k="sayr">${spk(p[0])}<span class="nm"><b>${rd(p[0])}</b>${p[1]}. לומר היום ${p[2]}</span><button class="pill" data-said="1">אמרתי</button></div>`; };
+const sayRow = () => { const p = sayNow(); return saidToday() ? `<p class="didit" data-k="sayr">${TICK} היום נספר, ואמרת ״${rd(p[0])}״</p>` : `<div class="rowb min" data-k="sayr">${spk(p[0])}<button class="nm" data-say="${esc(p[0])}"><b>${rd(p[0])}</b>${p[1]}${/[?!]$/.test(p[1]) ? '' : '.'} לומר היום ${p[2]}</button><button class="pill" data-said="1">אמרתי</button></div>`; };
 const lazy = () => S.ls && day() - S.ls >= 4; // כמה ימים בלי תחנה
 const nextUp = () => { const P = lastPlace(); return P && P !== 'exam' ? P : LESSONS.find(l => open(l.id) && !S.stars[l.id] && !isSer(l))?.id || SER.find(l => open(l.id) && !S.stars[l.id])?.id; };
 const vBye = () => { const w = week(), n = nextUp(), l = n && les(n), inv = l && lazy(), go2 = l && (placeOf(n) ? `data-res="${n}"` : `data-go="${n}"`); return shell([1], `${gran(`<b class="t22">${G.back ? 'טוב שחזרת.' : 'היום נספר.'}</b><p class="mut">${G.back ? 'שתלנו פרח בכפר שלך, לכבוד החזרה.'   : wkText(w, true) + '.'}</p>`, 'yes', 'bye', null)}${wkBar(w, G.first)}${sayCard('box')}${saidToday() ? '' : '<p class="mut c">המשפט יחכה לך בבית עד סוף היום.</p>'}`, inv ? `<button class="go" ${go2}>סבתא מחכה לך ב״${l.title}״<span class="s"></span></button><button class="lnk" data-quit="1">לסיים להיום</button>` : `<button class="go" data-quit="1">לסיים</button>${l ? `<button class="lnk" ${go2}>יש עוד כמה דקות? לתחנה הבאה<span class="s"></span></button>` : ''}`, {k:'bye', c:'visit', b:'quiz byeb', nobar:1}); };
@@ -208,7 +212,7 @@ const vBye = () => { const w = week(), n = nextUp(), l = n && les(n), inv = l &&
 const vSer = () => { const cur = SER.find(l => !S.stars[l.id]), prev = SER[SER.indexOf(cur) - 1], last = SER.at(-1), l = cur || last; if (!SER.length || !S.stars.visit) return ''; const ok = cur && open(cur.id), d = cur && serDay(cur), p = cur && placeOf(cur.id);
   const t = !cur ? `סיימת את כל הפרקים. נשאר לגלות: ${last.next}` : ok ? `${l.kind}: ${l.title}` : d === Infinity ? 'נפתח אחרי הסיפור ״איפה החתולה?״' : `${prev.next} ${l.kind} נפתח ${inDays(d)}`;
   return `<button class="rowb serb" data-k="ser" style="${col(l.id)}" ${ok ? p ? `data-res="${l.id}"` : `data-go="${l.id}"` : `data-go="${prev ? prev.id : l.id}"`} ${ok || !cur ? '' : 'data-mys '}${ok || prev ? '' : 'aria-disabled="true"'}><span class="tile" style="${col(l.id)}"><img src="${ICO[l.id]}" alt=""></span><span class="nm"><b>הסוד של סבתא</b><span class="s">${t}</span></span>${ok ? `<span class="pill">${p || doneS(l.id) ? 'להמשיך' : 'להתחיל'}</span>` : ''}</button>`; };
-const vToday = () => { const w = week(), did = today(), aw = away(), m = S.min === day(); return `<section class="today" data-k="today"><div class="hd"><h2 class="eye">השבוע שלך</h2><p class="mut sm">${wkText(w)}</p></div>${wkBar(w)}${did ? `${sayRow()}${!m && canMin() ? '<button class="lnk" data-min="1">יש לך עוד דקה? הדקה של היום</button>' : ''}` : canMin() ? `<button class="rowb min" data-min="1"><span class="tile gface"><img class="face" src="${SPU.gran}" alt=""></span><span class="nm"><b>${aw >= 3 ? 'סבתא שמחה שחזרת' : 'הדקה של היום'}</b>${aw >= 3 ? 'שתי דקות, רק ממה שאתה כבר מכיר' : 'משפט, שלוש מילים והקלטה אחת'}</span><span class="pill">להתחיל</span></button>` : ''}</section>`; };
+const vToday = () => { const w = week(), did = today(), aw = away(), m = S.min === day(); return `<section class="today" data-k="today"><div data-wk="1"><div class="hd"><h2 class="eye">השבוע שלך</h2><button class="wkq" aria-expanded="${!!H.wk}">${wkText(w)}${ic('down')}</button></div>${wkBar(w)}</div>${H.wk ? `<p class="mut wkx" data-k="wkx">יום נספר כשמסיימים תחנה בשיעור, חזרה, או את הדקה של היום. ${w.goal === 5 ? 'היעד הוא 5 ימים בשבוע, אז אפשר לפספס יומיים.' : `השבוע היעד הוא ${w.goal === 1 ? 'יום אחד' : w.goal === 2 ? 'יומיים' : w.goal + ' ימים'}, ומשבוע הבא 5.`} יום שפוספס לא מוחק כלום.</p>` : ''}${did ? `${sayRow()}${!m && canMin() ? '<button class="lnk" data-min="1">יש לך עוד דקה? הדקה של היום</button>' : ''}` : canMin() ? `<button class="rowb min" data-min="1"><span class="tile gface"><img class="face" src="${SPU.gran}" alt=""></span><span class="nm"><b>${aw >= 3 ? 'סבתא שמחה שחזרת' : 'הדקה של היום'}</b>${aw >= 3 ? 'שתי דקות, רק ממה שאתה כבר מכיר' : 'משפט, שלוש מילים והקלטה אחת'}</span><span class="pill">להתחיל</span></button>` : ''}</section>`; };
 
 // רגעים אמיתיים: מה שקורה מחוץ לאפליקציה. כל רגע מוסיף משהו לכפר. k = משפט שעוזר
 const MOMENTS = [
@@ -377,7 +381,8 @@ const verdict = j => {
   j.v = yes ? j.m.every(x => x === 2) || j.per > -.6 ? 3 : 2 : j.per > at - 1.4 || s >= .6 ? 1 : 0;
   if (m.length === 1 && !j.v) j.v = 1; // הברה אחת קצרה מדי בשביל לפסול
   j.o = !j.v && j.other && j.other.per > -1.5 && j.other.per > j.per + 2.5 ? j.other.k : '';
-  j.s = j.v === 3 ? Math.max(.9, s) : j.v === 2 ? Math.max(.7, s) : Math.min(.55, s); return j;
+  j.s = j.v === 3 ? Math.max(.9, s) : j.v === 2 ? Math.max(.7, s) : Math.min(.55, s); if (j.heard != null && !/[\u1200-\u135a]/.test(j.heard)) { j.v = 0; j.o = ''; j.none = true; } // רעש, דפיקה או נשימה: הבודק לא זיהה אף הברה
+  return j;
 };
 const VT = [['עוד לא', 'לא זיהיתי את זה. הקשב לדוגמה ונסה שוב, לאט וברור.'], ['קרוב', 'חלק מהצלילים עוד לא ברורים.'], ['מבינים אותך', 'יש עוד צליל אחד או שניים ללטש.'], ['מצוין', 'נשמע ברור.']];
 const safari = (ttl = 'להקליט בלי סרטון', op = !G?.n) => `<details class="tip" ${op ? 'open' : ''}><summary>${ttl}</summary><p>הדפדפן הזה לא מאפשר לדפים להשתמש במיקרופון. ${/iP(hone|ad)/.test(navigator.userAgent) ? 'בספארי' : 'בכרום'} זה אפשרי:</p><ol class="num"><li>העתק את הקישור.</li><li>פתח את ${/iP(hone|ad)/.test(navigator.userAgent) ? 'ספארי' : 'כרום'} והדבק אותו בשורת הכתובת.</li></ol><button class="sec go2" data-link="1">העתקת הקישור</button><p class="lk" dir="ltr">${LINK}</p></details>`;
@@ -396,10 +401,10 @@ const vSpeak = q => {
     const worst = j.L.map((l, i) => [l.p, i]).filter(x => m[x[1]] < 2).sort((x, y) => x[0] - y[0]).slice(0, 2).map(x => x[1]), show = pick >= 0 ? [pick] : worst;
     if (j.v || !j.o) b += `<div class="syl" data-k="syl${a.n}">${chips}</div>`;
     if (j.v && show.length) b += `<ul class="fix">${show.map(i => `<li><b>${toHeb(j.L[i].c)}</b><span>${m[i] === 2 ? 'ההברה הזאת נשמעה ברור.' : tipFor(j.L[i])}</span></li>`).join('')}</ul>`;
-    b += `<div class="two cmpw"><button class="sec cmp" data-say="${esc(t)}">${ic('sp')}הדוגמה</button><button class="sec cmp" data-mine="1">${ic('play')}ההקלטה שלי</button></div>${model}<p class="mut">${he}</p>`;
+    b += `<div class="two cmpw"><button class="sec cmp" data-say="${esc(t)}">${ic('sp')}הדוגמה</button>${mineB(a, '', 'ההקלטה שלי')}</div>${model}<p class="mut">${he}</p>`;
     if (j.v < 3) b += '<p class="mut note">הבדיקה אוטומטית וטועה לפעמים, בעיקר במילים קצרות. גם האוזן שלך קובעת.</p>';
   }
-  if (a.st === 'show') { top = model + `<p class="mut">${he}</p>`; b = `${a.msg ? `<p>${a.msg}</p>` : ''}${a.url ? `<button class="sec cmp go2" data-mine="1">${ic('play')}להשמיע את ההקלטה שלי</button>` : ''}<p>הקשב לדוגמה${a.url ? ' ולהקלטה שלך' : ', אמור אחריה'}, והשווה: צלילים, אורך ומקום ההדגשה.</p>`; }
+  if (a.st === 'show') { top = model + `<p class="mut">${he}</p>`; b = `${a.msg ? `<p>${a.msg}</p>` : ''}${a.url ? `${mineB(a, 'go2', 'להשמיע את ההקלטה שלי')}` : ''}<p>הקשב לדוגמה${a.url ? ' ולהקלטה שלך' : ', אמור אחריה'}, והשווה: צלילים, אורך ומקום ההדגשה.</p>`; }
   if (alt?.length) b += `<div class="tip"><h3>גם זה נכון</h3><p>${alt.slice(0, 3).map(x => `${heb(x)} <span class="am mut" lang="am">${x}</span>`).join('<br>')}</p></div>`;
   return shell(prog(), `${ent('q' + qid(), `<p class="mut">${label()}, ${G.n + 1} מתוך ${G.qs.length}</p><h2>${(q.x || q.c) && q.t === 'drill' ? 'אמור את המשפט' : TT[q.t]}</h2>`)}${gran(top, mood, qid() + (said ? a.st : ''), null)}${ent('a' + qid(), b, 'qa')}`, speakFoot(), {b:'quiz spk', k:'quiz' + G.ph});
 };
@@ -426,9 +431,12 @@ const capture = async (a, file) => {
 };
 const mic = async file => {
   if (G.v === 'conv') return convMic(file); const q = cur(), a = G.a, c = await capture(a, file), on = () => G?.a === a; if (!c || !on()) return;
-  try { const t = target(q), j = await Brain.ask('judge', {x:c, accept: q.t === 'say' && q.k ? [q.k, ...(ALSO[q.k] || []).filter(k => /[\u1200-\u135a]/.test(k))] : [t], words:q.k ? Object.keys(W) : []}); if (!on()) return; a.j = verdict(j); TR.ev('speak', {t, he:q.k && W[q.k]?.[2], level:a.j.v, score:Math.round((j.s || 0) * 100), fit:Math.round(j.per * 100) / 100, heard:j.heard, other:j.o || undefined, marks:j.m.join(''), cut:!!a.cut, secs:Math.round(c.length / 1600) / 10, peak:Math.round(c.reduce((m, v) => Math.max(m, Math.abs(v)), 0) * 100) / 100, rate:Mic.ac?.sampleRate, wait_ms:a.wait, mode:Mic.mode, attempt:a.n}); a.msg = ''; a.st = 'res'; if (q.k) { S.pr[q.k] = [Math.round(j.o ? 0 : j.s * 100), Date.now()]; save(); } render(); }
+  try { const t = target(q), j = await Brain.ask('judge', {x:c, accept: q.t === 'say' && q.k ? [q.k, ...(ALSO[q.k] || []).filter(k => /[\u1200-\u135a]/.test(k))] : [t], words:q.k ? Object.keys(W) : []}); if (!on()) return; a.j = verdict(j); TR.ev('speak', {t, he:q.k && W[q.k]?.[2], level:a.j.v, score:Math.round((j.s || 0) * 100), fit:Math.round(j.per * 100) / 100, heard:j.heard, other:j.o || undefined, marks:j.m.join(''), cut:!!a.cut, secs:Math.round(c.length / 1600) / 10, peak:Math.round(c.reduce((m, v) => Math.max(m, Math.abs(v)), 0) * 100) / 100, rate:Mic.ac?.sampleRate, wait_ms:a.wait, mode:Mic.mode, attempt:a.n}); a.msg = ''; if (a.j.none) { a.st = 'idle'; a.msg = 'שמעתי רעש, אבל לא מילה. נסה שוב, קרוב יותר לטלפון.'; return render(); } a.st = 'res'; if (q.k) { S.pr[q.k] = [Math.round(j.o ? 0 : j.s * 100), Date.now()]; save(); } render(); }
   catch (e) { console.warn('ear', e); TR.ev('speak_fail', {m:String(e?.message)}); if (on()) reveal('בודק ההגייה לא נטען, אולי בגלל החיבור לאינטרנט. בינתיים אפשר להשוות לבד.'); }
 };
+// ההקלטה שלי: הכפתור מראה שהיא מתנגנת, ונגיעה שנייה עוצרת
+const mine = () => { const a = G?.a; if (!a?.url) return; const was = a.my; player.pause(); if (was === 1) return; halt(); turn++; pairN++; clearInterval(segT); last = ''; const set = v => { if (a.my === v) return; a.my = v; if (G?.a === a) render(); }; set(1); playUrl(a.url).then(() => set(0), e => set(e?.name === 'AbortError' ? 0 : 2)); };
+const mineB = (a, c, t) => `<button class="sec cmp ${c} ${a.my === 1 ? 'on' : ''}" data-mine="1">${ic(a.my === 1 ? 'pause' : 'play')}${a.my === 1 ? 'מתנגנת' : a.my === 2 ? 'לא התנגנה. שוב' : t}</button>`;
 const rate = good => { const q = cur(); Mic.stop(); grade(q, good); cont(); };
 
 /* ---------- שיחה עם סבתא ---------- */
@@ -669,7 +677,7 @@ const check = () => {
 // אחרי תשובה: סבתא מגיבה, המסך מתעדכן, והפוקוס עובר ל״להמשיך״
 const settle = q => {
   checkedAt = Date.now(); const R = REACT[G.fb ? 'y' : 'n']; G.rx = R[G.n % R.length]; const A = G.a, amO = o => q.t === 'hearS' ? sentOf(o).a : q.t === 'hearP' ? PHRASES.flatMap(g => g.p).find(p => p[0] === o)?.[1] : o, amR = q.t === 'ord' || q.t === 'gap' && G.fb || q.t === 'hearS' ? les(q.l).s[q.i].a : q.t === 'hearP' ? q.c.a : q.t === 'story' || q.t === 'match' ? '' : q.k;
-  grade(q, G.fb); glide('.op button', () => render(), 200); app.querySelector('[data-cont]')?.focus({preventScroll:true}); const bd = app.querySelector('.les .body'); if (bd) bd.scrollTop = Math.max(0, bd.scrollHeight - bd.clientHeight);
+  grade(q, G.fb); keepPlace(); glide('.op button', () => render(), 200); app.querySelector('[data-cont]')?.focus({preventScroll:true}); const bd = app.querySelector('.les .body'); if (bd) bd.scrollTop = Math.max(0, bd.scrollHeight - bd.clientHeight);
   const rx = clip(G.rx[0]) ? [G.rx[0]] : ['']; G.fb ? sayPair(rx, [amR]) : q.t === 'story' ? sayPair(rx) : q.t === 'ord' ? sayPair(rx, [amR]) : sayPair([amO(A), '.op .bad'], [amR, '.op .good']);
 };
 const grade = (q, good) => {
@@ -709,7 +717,7 @@ const toPre = () => { if (G?.v !== 'q' || G.pre || G.fb !== null || !needPre(cur
 let dragged = 0;
 app.addEventListener('click', e => {
   if (party.length) skipParty(); if (Date.now() - dragged < 80) return;
-  const thing = e.target.closest('[data-w]'); if (thing) return touchThing(thing); hideTag();
+  if (e.target.closest('[data-wk]')) { H.wk = !H.wk; return render(); } const thing = e.target.closest('[data-w]'); if (thing) return touchThing(thing); hideTag();
   const b = e.target.closest('button'); if (e.isTrusted && e.detail && b?.closest('.foot')) { const t = Date.now(), twice = t - footAt < 300 && topAt >= footAt; footAt = t; if (twice) return; } if (!b) { if (!e.target.closest('details,a,label,input,textarea')) toPre(); return; } const d = b.dataset;
   if (d.auto) { TK.auto = !TK.auto; keepTalk(); return b.setAttribute('aria-checked', TK.auto); }
   if (talkClick(d, b)) return;
@@ -750,7 +758,7 @@ app.addEventListener('click', e => {
   else if (d.rate) { if (d.sure) TR.ev('said_right', {t:target(cur()), level:G.a?.j?.v, fit:G.a?.j?.per, heard:G.a?.j?.heard}); rate(d.rate === '1'); }
   else if (d.again) { if (G.a?.url) URL.revokeObjectURL(G.a.url); G.a = {st:'idle', n:G.a?.n || 0}; render(); }
   else if (d.skip) { Mic.stop(); G.qs.splice(G.n--, 1); if (!G.rd) G.tot--; cont(); }
-  else if (d.mine) { player.src = G.a.url; player.playbackRate = 1; player.play().catch(() => {}); }
+  else if (d.mine) mine();
   else if (d.pp) { if (!trk.paused || hv) halt(); else playT(); }
   else if (d.seek) seek(+d.seek);
   else if (d.step) seek(Math.max(0, PL.i) + +d.step);
@@ -774,7 +782,7 @@ app.addEventListener('click', e => {
     const q = cur(), m = G.a, [s, i] = d.m.split(',').map(Number), k = (s ? q.r : q.k)[i]; m.bad = null; if (m.ok.includes(k)) return;
     if (!m.s || m.s[0] === s) m.s = [s, k];
     else { if (m.s[1] === k) { m.ok.push(k); last = ''; say(k); } else { m.bad = s ? [m.s[1], k] : [k, m.s[1]]; const mb = m.bad; setTimeout(() => { if (G?.a === m && m.bad === mb) { m.bad = null; render(); } }, 700); } m.s = null; }
-    if (m.ok.length === q.k.length) { const g = G; render(); setTimeout(() => { if (G !== g || G.a !== m || G.fb !== null) return; G.fb = true; G.ok++; TR.ev('answer', {ok:true, kind:'match', ph:G.ph, lesson:G.id, n:G.n, ms:TR.ms()}); G.rx = REACT.y[G.n % 2]; checkedAt = Date.now(); glide('.mt button', () => render(), 200); app.querySelector('[data-cont]')?.focus({preventScroll:true}); if (clip(G.rx[0])) sayPair([G.rx[0]]); }, CALM() ? 0 : 260); }
+    if (m.ok.length === q.k.length) { const g = G; render(); setTimeout(() => { if (G !== g || G.a !== m || G.fb !== null) return; G.fb = true; G.ok++; TR.ev('answer', {ok:true, kind:'match', ph:G.ph, lesson:G.id, n:G.n, ms:TR.ms()}); G.rx = REACT.y[G.n % 2]; checkedAt = Date.now(); keepPlace(); glide('.mt button', () => render(), 200); app.querySelector('[data-cont]')?.focus({preventScroll:true}); if (clip(G.rx[0])) sayPair([G.rx[0]]); }, CALM() ? 0 : 260); }
     else render();
   }
 });
@@ -803,7 +811,9 @@ const boot = d => { if (d?.V) { V = d.V; G = d.G; } if (G && (G.v === 'mid' || G
 const HASH = ['talk', 'listen', 'rep', 'words'], fromHash = () => { const h = location.hash.slice(1); return HASH.includes(h) ? h : ''; };
 const intro = $('#intro'); V = fromHash() || !intro && (() => { try { const v = localStorage.getItem(TABKEY); return ['path', ...HASH].includes(v) ? v : ''; } catch {} })() || 'path';
 addEventListener('hashchange', () => { const h = fromHash(); if (h && (V !== h || G)) go(h); });
-addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { flush(); Mic.away(); } });
+// הטלפון סגר את הדף ברקע, או רענון באמצע שיעור: חוזרים לאותו מקום, עד חצי שעה
+const HERE = 'amharic-here', here = () => { const id = G && !['cover', 'end', 'bye'].includes(G.v) && slot(G); ses(HERE, id ? JSON.stringify({id, k:stnOf(G), t:Date.now()}) : null); };
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { flush(); Mic.away(); here(); } }); addEventListener('pagehide', here);
 // שתי לשוניות פתוחות: ההתקדמות מתמזגת, ולא דורסת
 addEventListener('storage', e => { if (e.key !== KEY || !e.newValue) return; try { S = merge(S, norm(JSON.parse(e.newValue))); if (!G && V !== 'talk') render(); } catch {} });
 // בקשה מהדפדפן לא למחוק את ההתקדמות כשחסר מקום
@@ -828,7 +838,7 @@ const bye = () => { // הנוף והכותרת של הפתיחה נעים למק
   } catch { end(); }
 };
 if (intro) { intro.querySelector('.in').insertAdjacentHTML('beforeend', scene('i') + crowd()); intro.classList.add('go1'); intro.addEventListener('click', bye); setTimeout(bye, CALM() ? 900 : 2600); try { localStorage.setItem('amharic-day', new Date().toDateString()); } catch {} }
-try { const d = JSON.parse(ses(BACK)); ses(BACK, null); if (d && Date.now() - d.t < 120000) { intro?.remove(); boot(d); } } catch {} // חזרה לאותה שאלה אחרי אישור המיקרופון
+try { const d = JSON.parse(ses(BACK)); ses(BACK, null); if (d && Date.now() - d.t < 120000) { intro?.remove(); boot(d); } else { const h = JSON.parse(ses(HERE)), p = h && Date.now() - h.t < 18e5 && placeOf(h.id); if (p && stnOf(p) === h.k && !fromHash()) { intro?.remove(); resume(h.id); } } } catch {} ses(HERE, null); // חזרה לאותה שאלה אחרי אישור המיקרופון, או לאותו מקום אחרי רענון
 window.claude?.hot?.snapshot?.(() => ({V, G}));
 window.claude?.hot?.ready?.(d => { if (d?.V) { intro?.remove(); boot(d); } });
 }
